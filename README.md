@@ -5,17 +5,18 @@
 <p align="center">A Hermes skill that keeps read-only web pages of every device's chats and boards in one folder you share between your own devices.</p>
 
 <p align="center">
-  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-875a00?style=flat-square">
-  <img alt="Python 3.9 or newer" src="https://img.shields.io/badge/python-3.9%2B-875a00?style=flat-square">
-  <img alt="Tested on Windows 11, macOS and Ubuntu on WSL 2" src="https://img.shields.io/badge/tested%20on-Windows%2011%20%7C%20macOS%20%7C%20Ubuntu%20on%20WSL%202-875a00?style=flat-square">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-yellow?style=flat-square">
+  <img alt="Python 3.9 or newer" src="https://img.shields.io/badge/python-3.9%2B-yellow?style=flat-square">
+  <img alt="Tested on Windows 11, macOS and Ubuntu on WSL 2" src="https://img.shields.io/badge/tested%20on-Windows%2011%20%7C%20macOS%20%7C%20Ubuntu%20on%20WSL%202-blue?style=flat-square">
   <a href="https://github.com/adrianhartanto004/hermes-logbook/actions/workflows/checks.yml"><img alt="Checks on Windows, macOS and Ubuntu" src="https://img.shields.io/github/actions/workflow/status/adrianhartanto004/hermes-logbook/checks.yml?branch=main&label=checks&style=flat-square"></a>
 </p>
 
 <p align="center">
   <a href="#why-use-it">Why use it</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#sharing-between-devices">Sharing</a> ·
+  <a href="#chats">Chats</a> ·
   <a href="#kanban-boards">Kanban</a> ·
+  <a href="#sharing-between-devices">Sharing</a> ·
   <a href="#commands">Commands</a> ·
   <a href="#security-and-privacy">Privacy</a> ·
   <a href="#faq">FAQ</a>
@@ -24,6 +25,11 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/chat-list-dark.png">
   <img src="docs/chat-list-light.png" alt="The logbook's chat list: chats from two devices, Laptop and Desktop, with one chat opened to show the cards it started and their bot chats" width="800" height="681">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/boards-dark.png">
+  <img src="docs/boards-light.png" alt="The Boards view: one column per status, empty columns folded into narrow strips, each card with its bot chats and the chat that started it" width="800" height="462">
 </picture>
 
 Hermes Logbook lets you, and Hermes, read the chats and Kanban boards of your other devices,
@@ -50,11 +56,6 @@ all of them.
 - It is private. The logbook makes no network connections, opens Hermes's databases read-only,
   and hides keys and passwords in two steps. See [Security and privacy](#security-and-privacy).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/chat-page-dark.png">
-  <img src="docs/chat-page-light.png" alt="A chat page: each prompt, a folded Work row with the tool steps, then the answer" width="800" height="647">
-</picture>
-
 ## Quick start
 
 ### Install the skill
@@ -65,12 +66,24 @@ On each device, open a terminal and run:
 hermes skills install adrianhartanto004/hermes-logbook/skills/hermes-logbook
 ```
 
+Or paste this into a Hermes chat on each device:
+
+```text
+Install the hermes-logbook skill with this command, then follow its SKILL.md
+to set up the logbook on this device:
+hermes skills install adrianhartanto004/hermes-logbook/skills/hermes-logbook --yes
+```
+
+Hermes runs the command, then asks you for a device name and a logbook folder (see
+[Set up this device](#set-up-this-device)). The command has `--yes` because Hermes cannot answer
+the install's yes/no question; without it the install stops.
+
 Hermes copies the skill into its skills folder:
 
 - Windows: `%LOCALAPPDATA%\hermes\skills\hermes-logbook`
 - macOS and Linux: `~/.hermes/skills/hermes-logbook`
 
-Installing does nothing else. Nothing runs until you set it up.
+The install command does nothing else. Nothing runs until you set the device up.
 
 ### Set up this device
 
@@ -138,6 +151,9 @@ If Linux has no systemd user timers (on WSL without systemd, for example), setup
 Give the first run a few minutes, then open the file from the `Your pages` line in your browser
 and bookmark it.
 
+To read your other devices' chats too, share the logbook folder between them: see
+[Sharing between devices](#sharing-between-devices).
+
 To check the setup later, run this in the same folder, with the same `python` or `python3` you
 used for setup:
 
@@ -182,6 +198,107 @@ Removed the settings for this device from <Hermes home>/hermes-logbook (the log 
 Your archived pages were NOT deleted: <your home>/HermesLogbook/Laptop
 Delete that folder yourself if you no longer want them.
 ```
+
+## Chats
+
+Open a device's `INDEX.html` in your browser to see the chats of every device in one list,
+newest first. The device buttons narrow the list to one device, Filter by title looks at titles,
+and Search inside all chats and cards looks in prompts, answers, screenshot text and cards. Kanban
+bot chats are folded under the chat that started their card (see
+[Bot chats in the chat list](#bot-chats-in-the-chat-list)).
+
+Click a title to open the chat's page: every prompt and answer in order, with the tool steps
+folded into a Work row you can open.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/chat-page-dark.png">
+  <img src="docs/chat-page-light.png" alt="A chat page: each prompt, a folded Work row with the tool steps, then the answer" width="800" height="647">
+</picture>
+
+## Kanban boards
+
+The logbook archives Hermes's Kanban boards as well as your chats. This is on by default.
+
+- It archives the default board and every board in `<Hermes home>/kanban/boards/`. Boards you
+  archived in Hermes are skipped.
+- Every card gets a page with its title, board, status, assignee, created and completed time,
+  parent and child cards, body, result, every comment, every run (profile, outcome, start, end
+  and summary) and the card's events. Heartbeat events are left out, because workers send one
+  every few minutes and they say nothing new.
+- It is read-only. The logbook opens each board's database read-only, reads it in one read
+  transaction, never writes to it and never copies the database file. To change a card, open
+  Hermes on the device the board belongs to.
+- In `INDEX.html`, click Boards, then pick a device and a board from the Device and Board lists.
+  The board shows one column per status in Hermes's order: Triage, Todo, Scheduled, Ready,
+  Running, Blocked, Review and Done. Empty columns fold into narrow strips. Tick Show archived
+  to add an Archived column. Each card shows its title, a one-line summary, the assignee and
+  the date it was created, how many bot chats it has and the chat it came from; click it to open
+  the card's page.
+- The search box, Search inside all chats and cards, also finds words in card titles, bodies and
+  comments.
+- When you delete a card in Hermes, its page goes away on the next run (one run later if the
+  logbook's state file was lost), and so do its bot chats (see below), unless you set up with
+  `--keep-deleted`. `--no-kanban` stops archiving boards and removes the card pages on the next
+  run; `--kanban` turns it back on.
+
+### Bot chats in the chat list
+
+Each round of work on a card is a Hermes chat of its own, a bot chat, named after the card (Hermes
+adds `#2`, `#3` for later rounds). They would fill the chat list, so the list shows each bot chat
+inside the chat that started its card:
+
+- That chat's row gets a button such as `▸ 3 cards · 4 bot chats · 1 helper chat`. It opens one
+  box per card, with the card's status and one link per round, named after the bot and counted in
+  time order (`coder 1`, `coder 2`). Helper chats Hermes started from the chat are listed there
+  too.
+- A card that no chat started (made on the board, or by a bot) keeps its bot chats in the Boards
+  view, on its card. A line above the list says how many bot chats are folded and how many are in
+  the Boards view.
+- Hermes keeps the bot chats of a card you delete. Unless you set up with `--keep-deleted`, the
+  logbook removes them like the card, the same way as a chat deleted in Hermes: no row, no page,
+  no screenshot copies and nothing in search. A bot chat counts as one of a deleted card when the
+  card it was linked to is gone from its board, or, for an older chat the logbook never linked,
+  when it is linked to no card and no card with its title (without ` #2` or a final `…`) was made
+  at or before the chat started. That title check only covers chats that started between the
+  first and the newest run that names its chat; older and newer ones keep their row. It also
+  keeps a chat that continues a linked chat (Hermes starts one when it compacts a long bot chat),
+  a chat that started while a run of its bot was open (a run that crashed, was stopped or still
+  runs names no chat), and a chat whose title names a card on a board (`Kanban task t_...`). Cards
+  on boards you archived in Hermes (`kanban/boards/_archived/`) still count. A removed bot chat
+  stays removed until Hermes forgets the chat.
+- Nothing is removed in a run that cannot be sure: a board (archived ones too), its runs or its
+  subscriptions could not be read, no run names the chat it worked in (an older Hermes, or a board
+  Hermes no longer uses), `HERMES_KANBAN_HOME` or `HERMES_KANBAN_DB` is set, in the environment the
+  logbook runs in, to boards outside the Hermes home, Kanban is off, or `state.json` could not be
+  read. Those bot chats then keep their title row. A scheduled run does not see those two settings
+  when they are set only in Hermes's own `.env` file or in your shell; keep your boards in the
+  Hermes home, or set up with `--keep-deleted`.
+- With `--keep-deleted` they stay: on the kept card's page and its box in the chat that started
+  it, both marked `deleted in Hermes`, or, for an older chat, as a title row marked
+  `card deleted in Hermes`.
+- Any other bot chat the logbook cannot match to a card gets one row per card title, marked
+  `Kanban card`.
+- One-off bot runs (single questions, not from a chat or a card) are not listed. The line above
+  the list says how many are hidden; Show every bot chat as its own row lists them, and search
+  finds them, marked `one-off bot run`.
+- Filter by title also finds card titles inside a row, and opens that row. Tick Show every bot
+  chat as its own row for the plain list.
+- The pages say the same: a chat page has a folded `Work started from this chat` section, a card
+  page says which chat or card it was made from and links its bot chats, and a bot chat page names
+  its card and the chat that started it. A search result shows a badge with the same context.
+- Pointing at a round's link shows when it started on a page; the chat list also shows its last
+  activity and message count, which pages leave out so they are not rewritten on every run.
+
+The logbook finds these links in Hermes's own records: the chat a run's record names (or else the
+run of that bot that started up to 5 minutes before the chat), the chat Hermes reports back to
+when a card is done (or else the first chat that names the card's ID within 10 minutes of its
+creation), and the card a card was made from. A device with an older logbook, or with
+`--no-kanban`, lists its bot chats by card title.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/card-page-dark.png">
+  <img src="docs/card-page-light.png" alt="A card page: the chat that started it, its bot chats, then status, body, result, comments, runs and events" width="800" height="811">
+</picture>
 
 ## Sharing between devices
 
@@ -291,96 +408,6 @@ keeps ignore patterns on the device where you add them.
 Syncthing copies only while both devices are on and Syncthing is running on both. Pages written
 while the other device was off are copied the next time both are on. A NAS or a cloud folder
 keeps a copy in between, so your devices never need to be on at the same time.
-
-## Kanban boards
-
-The logbook archives Hermes's Kanban boards as well as your chats. This is on by default.
-
-- It archives the default board and every board in `<Hermes home>/kanban/boards/`. Boards you
-  archived in Hermes are skipped.
-- Every card gets a page with its title, board, status, assignee, created and completed time,
-  parent and child cards, body, result, every comment, every run (profile, outcome, start, end
-  and summary) and the card's events. Heartbeat events are left out, because workers send one
-  every few minutes and they say nothing new.
-- It is read-only. The logbook opens each board's database read-only, reads it in one read
-  transaction, never writes to it and never copies the database file. To change a card, open
-  Hermes on the device the board belongs to.
-- In `INDEX.html`, click Boards, then pick a device and a board from the Device and Board lists.
-  The board shows one column per status in Hermes's order: Triage, Todo, Scheduled, Ready,
-  Running, Blocked, Review and Done. Empty columns fold into narrow strips. Tick Show archived
-  to add an Archived column. Each card shows its title, a one-line summary, the assignee and
-  the date it was created, how many bot chats it has and the chat it came from; click it to open
-  the card's page.
-- The search box, Search inside all chats and cards, also finds words in card titles, bodies and
-  comments.
-- When you delete a card in Hermes, its page goes away on the next run (one run later if the
-  logbook's state file was lost), and so do its bot chats (see below), unless you set up with
-  `--keep-deleted`. `--no-kanban` stops archiving boards and removes the card pages on the next
-  run; `--kanban` turns it back on.
-
-### Bot chats in the chat list
-
-Each round of work on a card is a Hermes chat of its own, a bot chat, named after the card (Hermes
-adds `#2`, `#3` for later rounds). They would fill the chat list, so the list shows each bot chat
-inside the chat that started its card:
-
-- That chat's row gets a button such as `▸ 3 cards · 4 bot chats · 1 helper chat`. It opens one
-  box per card, with the card's status and one link per round, named after the bot and counted in
-  time order (`coder 1`, `coder 2`). Helper chats Hermes started from the chat are listed there
-  too.
-- A card that no chat started (made on the board, or by a bot) keeps its bot chats in the Boards
-  view, on its card. A line above the list says how many bot chats are folded and how many are in
-  the Boards view.
-- Hermes keeps the bot chats of a card you delete. Unless you set up with `--keep-deleted`, the
-  logbook removes them like the card, the same way as a chat deleted in Hermes: no row, no page,
-  no screenshot copies and nothing in search. A bot chat counts as one of a deleted card when the
-  card it was linked to is gone from its board, or, for an older chat the logbook never linked,
-  when it is linked to no card and no card with its title (without ` #2` or a final `…`) was made
-  at or before the chat started. That title check only covers chats that started between the
-  first and the newest run that names its chat; older and newer ones keep their row. It also
-  keeps a chat that continues a linked chat (Hermes starts one when it compacts a long bot chat),
-  a chat that started while a run of its bot was open (a run that crashed, was stopped or still
-  runs names no chat), and a chat whose title names a card on a board (`Kanban task t_...`). Cards
-  on boards you archived in Hermes (`kanban/boards/_archived/`) still count. A removed bot chat
-  stays removed until Hermes forgets the chat.
-- Nothing is removed in a run that cannot be sure: a board (archived ones too), its runs or its
-  subscriptions could not be read, no run names the chat it worked in (an older Hermes, or a board
-  Hermes no longer uses), `HERMES_KANBAN_HOME` or `HERMES_KANBAN_DB` is set, in the environment the
-  logbook runs in, to boards outside the Hermes home, Kanban is off, or `state.json` could not be
-  read. Those bot chats then keep their title row. A scheduled run does not see those two settings
-  when they are set only in Hermes's own `.env` file or in your shell; keep your boards in the
-  Hermes home, or set up with `--keep-deleted`.
-- With `--keep-deleted` they stay: on the kept card's page and its box in the chat that started
-  it, both marked `deleted in Hermes`, or, for an older chat, as a title row marked
-  `card deleted in Hermes`.
-- Any other bot chat the logbook cannot match to a card gets one row per card title, marked
-  `Kanban card`.
-- One-off bot runs (single questions, not from a chat or a card) are not listed. The line above
-  the list says how many are hidden; Show every bot chat as its own row lists them, and search
-  finds them, marked `one-off bot run`.
-- Filter by title also finds card titles inside a row, and opens that row. Tick Show every bot
-  chat as its own row for the plain list.
-- The pages say the same: a chat page has a folded `Work started from this chat` section, a card
-  page says which chat or card it was made from and links its bot chats, and a bot chat page names
-  its card and the chat that started it. A search result shows a badge with the same context.
-- Pointing at a round's link shows when it started on a page; the chat list also shows its last
-  activity and message count, which pages leave out so they are not rewritten on every run.
-
-The logbook finds these links in Hermes's own records: the chat a run's record names (or else the
-run of that bot that started up to 5 minutes before the chat), the chat Hermes reports back to
-when a card is done (or else the first chat that names the card's ID within 10 minutes of its
-creation), and the card a card was made from. A device with an older logbook, or with
-`--no-kanban`, lists its bot chats by card title.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/boards-dark.png">
-  <img src="docs/boards-light.png" alt="The Boards view: one column per status, empty columns folded into narrow strips, each card with its bot chats and the chat that started it" width="800" height="462">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/card-page-dark.png">
-  <img src="docs/card-page-light.png" alt="A card page: the chat that started it, its bot chats, then status, body, result, comments, runs and events" width="800" height="811">
-</picture>
 
 ## Commands
 
