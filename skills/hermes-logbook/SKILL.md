@@ -260,6 +260,27 @@ company then stores the chats); or copying other devices' subfolders by hand wit
   `<Hermes home>/kanban/boards/`; archived boards are skipped. A card deleted in Hermes loses its
   page on the next run unless `--keep-deleted` was chosen; `--no-kanban` removes all card pages
   on the next run.
+- Each round of work on a card is its own Hermes chat (a bot chat, source `kanban`), named after
+  the card. `INDEX.html` shows them inside the chat that started the card (its row's
+  `▸ N cards · M bot chats` button); a card no chat started keeps its bot chats in the Boards
+  view, on its card. Bot chats that match no card get one row per card title (`Kanban card`).
+  Show every bot chat as its own row gives the plain list. The links come from Hermes's own
+  records and are written to `contents/data/links.js`; card and bot chat pages name them too.
+- Hermes keeps a deleted card's bot chats; unless `--keep-deleted` was chosen, the logbook removes
+  them like the card (page, screenshot copies, search text) and logs
+  `N bot chat(s) of cards deleted in Hermes removed with their cards`; a removed one stays removed
+  until Hermes forgets the chat. Cards on archived boards (`kanban/boards/_archived/`) still count.
+  A chat that continues a linked one, started while a run of its bot was open, or names a card on
+  a board in its title (`Kanban task t_...`) is never removed by its title alone. A run that
+  cannot be sure (a board, archived ones too, or its runs or subscriptions unreadable; no run
+  naming its chat, as in an older Hermes; `HERMES_KANBAN_HOME` or `HERMES_KANBAN_DB` set, in the
+  environment the logbook runs in, to boards outside the Hermes home; Kanban off; `state.json`
+  unreadable) removes none. A scheduled run does not see those two settings when they are only in
+  Hermes's own `.env` or the user's shell.
+  With `--keep-deleted` they stay, marked `deleted in Hermes` on the kept card's page and its box,
+  or `card deleted in Hermes` on their title row.
+- One-off bot runs (source `oneshot`) are left out of the chat list; the line above it counts
+  them, and the plain list and search still show them.
 - Card text goes through Hermes's own redaction, then the logbook's own check. When this Python
   cannot load Hermes's redaction, it runs in Hermes's own Python from
   `<Hermes home>/tools/python-*` (one child process per run). If that fails too, only the own
@@ -284,7 +305,8 @@ company then stores the chats); or copying other devices' subfolders by hand wit
   and a recent log line such as
   `[Laptop] chats=35 cards=12 updated=2 renamed=0 failed=0 removed=0`.
 - `INDEX.html` shows one button per device with a chat count, its Boards view shows a column per
-  status with this device's cards, and its search finds words from a recent prompt or card.
+  status with this device's cards, and its search finds words from a recent prompt or card. With
+  Kanban in use, the line above the chat list counts the bot chats folded under their chats.
 - `search.py --list` prints recent chats and cards from every synced device.
 
 ## Privacy

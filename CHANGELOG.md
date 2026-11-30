@@ -76,6 +76,40 @@ The first version.
   copied. `--no-kanban` turns boards off; `--keep-deleted` keeps pages of deleted cards too.
 - A board whose `kanban.db` is missing or not a file keeps its card pages, with a log line.
 
+### Bot chats
+
+- The chat list shows each Kanban bot chat (one Hermes chat per round of work on a card) inside
+  the chat that started its card, behind a button such as `▸ 3 cards · 4 bot chats · 1 helper
+  chat`: one box per card with its status and one link per round (`coder 1`, `coder 2`). Helper
+  chats fold under their chat the same way. A card no chat started keeps its bot chats in the
+  Boards view. Bot chats that match no card get one row per card title. A line above the list
+  counts what is folded; Show every bot chat as its own row brings back the plain list.
+- Hermes keeps the bot chats of a card it deletes. Without `--keep-deleted` the logbook removes
+  them like the card, as it removes chats deleted in Hermes (page, screenshot copies, search
+  text), with one log line. Such a chat is one the logbook linked to a card that is gone from its
+  board, or an older one linked to no card while no card with its title was made at or before it
+  started; that title check only covers chats between the first and newest run that names its
+  chat, and keeps a chat that continues a linked one, one that started while a run of its bot was
+  open, and one whose title names a card on a board (`Kanban task t_...`). Cards on archived
+  boards (`kanban/boards/_archived/`) still count, and a removed chat stays removed until Hermes
+  forgets it. A run that cannot be sure (a board, archived ones too, or its runs or subscriptions
+  unreadable; no run naming its chat, as in an older Hermes; `HERMES_KANBAN_HOME` or
+  `HERMES_KANBAN_DB` set, in the environment the logbook runs in, to boards outside the Hermes
+  home; Kanban off; `state.json` unreadable) removes none. With `--keep-deleted` they stay on the kept card's page
+  and its box in the chat that started it, marked `deleted in Hermes`, or as a title row marked
+  `card deleted in Hermes`.
+- One-off bot runs (single questions, not from a chat or a card) are left out of the chat list;
+  the line above it says how many, and the plain list and search still show them.
+- Filter by title also finds card titles inside a row. Board tiles show how many bot chats a card
+  has and the chat it came from, and search results carry a badge with the same context.
+- Chat, card and bot chat pages say how they are linked (`Work started from this chat`,
+  `Started from the chat ...`, `Bot chat coder 3 for the card ...`). A page is written again only
+  when its own links change.
+- The links come from Hermes's own records, read read-only: the chat a run names, the chat Hermes
+  reports back to, and the card a card was made from, with fallbacks by start time and by the
+  message that names the card. Each device writes them to `contents/data/links.js`; `INDEX.html`
+  checks every entry of another device's file, as with the other data files.
+
 ### Privacy
 
 - Hides keys in two steps: Hermes's own redaction first, then the logbook's own check, which
@@ -219,3 +253,8 @@ The first version.
   `references/privacy.md` shows how to find and delete them.
 - After a new device name or logbook folder, the old device folder's pages may show screenshots
   that Hermes has cleared since; the new folder cannot copy those again.
+- A helper chat that a bot chat started is a row of its own in the chat list.
+- An older bot chat of a deleted card (from before the logbook linked it) keeps its title row when
+  another card with the same title, made before the chat started, is still on a board, or when it
+  started outside the span of the runs that name their chat. The bot chats of the newest deleted
+  card that the logbook never linked wait for a later run that names its chat.

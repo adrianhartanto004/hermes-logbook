@@ -23,6 +23,8 @@
   in force at that moment, so a summer date keeps its summer offset.
 - When the chat's export cannot be read: only the plain text of Hermes's own HTML export of it
   (badge "basic view"), with keys masked, never that export's markup or scripts.
+- For a chat that started Kanban cards: each card's title and status, and links to its bot chats
+  and to the chat's helper chats. For a bot chat: its card and the chat that started it.
 
 ## What a card page contains
 
@@ -30,9 +32,17 @@
   `<Hermes home>/kanban/boards/` (archived boards are skipped): title, board, status, assignee,
   created and completed time, card ID, links to parent and child cards, the body and result,
   every comment (author, time, text), every run (profile, outcome, start, end, summary) and the
-  card's events (heartbeats are left out).
+  card's events (heartbeats are left out). Also the chat or card it was made from, who made it
+  (the board, a bot or Hermes) and links to its bot chats.
 - `INDEX.html` gets each card's title, a one-line summary of its body, status, assignee and
-  created date for the Boards view, and the body and comments for its search.
+  created date for the Boards view, and the body and comments for its search. From
+  `contents/data/links.js` it gets each card's title, status, page, who made it, the chat that
+  started it, the card it was made from and its bot chats, as chat IDs, and, with `--keep-deleted`,
+  which kept bot chats belong to cards deleted in Hermes; no message text.
+- When Hermes made a card but kept no record of the chat it was made in, the logbook searches the
+  default profile's messages from within 10 minutes of the card's creation for the card's ID, to
+  find that chat. Cards made on the board or by a bot are never searched for. Nothing of those
+  messages is stored for this.
 
 ## What the logbook hides or leaves out
 
@@ -98,7 +108,16 @@ visible in the picture, because the second check only covers the text read from 
 ## Copies your sync tool keeps
 
 Deleting a chat or card in Hermes removes its page from the logbook on the next run (unless you
-chose `--keep-deleted`), and your sync tool then removes it on your other devices. Copies that
+chose `--keep-deleted`), and your sync tool then removes it on your other devices. Hermes keeps
+the bot chats of a card it deletes; the logbook removes those too, with their screenshot copies,
+in the first run that can be sure they belong to the deleted card (unless you chose
+`--keep-deleted`), and keeps them removed until Hermes forgets them. A run is not sure, and removes
+nothing, when a board (archived ones in `kanban/boards/_archived/` too) cannot be read, no run
+names the chat it worked in, `HERMES_KANBAN_HOME` or `HERMES_KANBAN_DB` is set, in the environment
+the logbook runs in, to boards outside the Hermes home (a scheduled run does not see them when they
+are only in Hermes's own `.env` or your shell), Kanban is off, or `state.json` cannot be read. A
+chat that continues a linked one, started while a run of its bot was open, or names a card on a
+board in its title is never removed by its title alone. Copies that
 the sync tool made itself are not removed, because the logbook only deletes files it made:
 
 - conflict copies, such as `*.sync-conflict-*` files (Syncthing) or `... conflicted copy ...`

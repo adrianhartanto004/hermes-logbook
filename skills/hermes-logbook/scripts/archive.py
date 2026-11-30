@@ -42,10 +42,11 @@ sys.dont_write_bytecode = True  # keep the skill folder free of __pycache__
 sys.path.insert(0, str(HERE))
 import logbook_common as C  # noqa: E402
 import logbook_kanban as K  # noqa: E402
+import logbook_links as LN  # noqa: E402
 import logbook_ocr  # noqa: E402
 import logbook_render as R  # noqa: E402
 
-RENDER_VERSION = "11"  # bump to rebuild every page after a renderer change
+RENDER_VERSION = "12"  # bump to rebuild every page after a renderer change
 MARKER = C.MARKER
 # Next to the copies: which copy each chat's attachments use, so the links survive a lost state.json.
 MEDIA_INDEX = ".hermes-logbook-media.json"
@@ -57,7 +58,7 @@ SESSION_COLS = ("id", "title", "source", "started_at", "last_activity_at", "ende
                 "transcript_revision", "hidden", "archived", "parent_session_id")
 META_KEYS = ("title", "last_activity_at", "ended_at", "started_at", "message_count", "source", "profile",
              "parent_session_id", "archived")
-KANBAN_STATE_KEYS = ("cards", "boards", "cards_key", "kanban_missing", "hermes_redaction")
+KANBAN_STATE_KEYS = ("cards", "boards", "cards_key", "kanban_missing", "hermes_redaction", "removed_rounds")
 # Only these environment variables are passed to the Hermes export command (no keys or tokens).
 ENV_KEEP = ("PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
             "USERPROFILE", "USERNAME", "USERDOMAIN", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA",
@@ -514,6 +515,8 @@ def chat_entry(v):
             or not all(isinstance(v.get(f, False), bool) for f in ("fb", "deleted"))):
         return None
     entry = dict(v, media=dict(media))
+    if not isinstance(entry.get("lk", ""), str):
+        del entry["lk"]  # unknown links section: the run writes the page's section again
     if "meta" in v:
         entry["meta"] = clean_session(dict(meta))
     return entry
@@ -526,6 +529,11 @@ def card_entry(v):
     tile = v.get("tile")
     ok = (isinstance(v.get("fp"), (str, type(None))) and isinstance(tile, dict) and isinstance(tile.get("st"), str)
           and isinstance(v.get("deleted", False), bool))
+    if ok and not all(isinstance(v.get(k, ""), str) for k in ("lk", "own")):
+        v = {k: x for k, x in v.items() if k not in ("lk", "own") or isinstance(x, str)}
+    rounds = v.get("rounds", []) if ok else []
+    if not (isinstance(rounds, list) and all(isinstance(k, str) for k in rounds)):
+        v = {k: x for k, x in v.items() if k != "rounds"}
     return v if ok else None
 
 
@@ -663,6 +671,9 @@ def build_one(s: dict, ctx: dict) -> dict:
     # From the stored state, which a full rebuild does not clear: Hermes may have deleted the originals.
     prev = ctx["stored"].get(s["key"], {})
     prev_media = prev.get("media") if isinstance(prev.get("media"), dict) else {}
+    # The page keeps its links section until the run's link step replaces it, so it is not written twice.
+    section = LN.page_section(contents / prev["file"]) if prev.get("lk") else None
+    lk = LN.section_key(section)
     with tempfile.TemporaryDirectory(prefix="logbook-") as td:
         tmp = Path(td) / "chat.jsonl"
         ok, why = export_session(ctx["hermes"], ctx["root"], s["profile"], s["id"], "jsonl", tmp)
@@ -679,11 +690,13 @@ def build_one(s: dict, ctx: dict) -> dict:
                                            ctx["index"].get(s["key"]), ctx["adopted"], ctx["root"], unread)
             data = R.build_page_data(session, device=settings["device_name"], profile=s["profile"], media=media,
                                      include_system_prompt=settings["include_system_prompt"])
-            C.atomic_write_text(contents / name, R.render_page(data))
             ctx["search"][s["key"]] = R.search_entry(data, name)
+            if section:
+                data["links"] = section
+            C.atomic_write_text(contents / name, R.render_page(data))
             if unread:
                 ctx["log"](f"  {s['key']}: {len(unread)} screenshot(s) could not be read; tried again next run")
-            return {"fp": None if unread else fingerprint(s), "file": name, "media": mapping, "fb": False}
+            return {"fp": None if unread else fingerprint(s), "file": name, "media": mapping, "fb": False, "lk": lk}
         except Exception as e:  # noqa: BLE001 - fall back to Hermes's own HTML transcript
             if not contents.is_dir() or (isinstance(e, PermissionError) and e.filename
                                          and C.within(Path(e.filename), contents)):
@@ -695,10 +708,12 @@ def build_one(s: dict, ctx: dict) -> dict:
             raise ArchiveError(why)
         data = R.basic_view_data(page.read_text(encoding="utf-8", errors="replace"), s,
                                  device=settings["device_name"], profile=s["profile"])
+        if section:
+            data["links"] = section
         C.atomic_write_text(contents / name, R.render_page(data))
         ctx["search"][s["key"]] = {"f": name, "t": str(s.get("title") or ""), "rows": []}
         # The basic view shows no screenshots; the chat keeps its copies for when the export works again.
-        return {"fp": fingerprint(s), "file": name, "media": dict(prev_media), "fb": True}
+        return {"fp": fingerprint(s), "file": name, "media": dict(prev_media), "fb": True, "lk": lk}
 
 
 def run(args) -> int:
@@ -744,14 +759,17 @@ def _save(paths: dict, render_key: str, out: Path, state: dict, search: dict, se
                                                         device_uid=settings["device_uid"], chats=state), indent=1))
 
 
-def _kanban(args, root: Path, out: Path, paths: dict, settings: dict, stored: dict, log) -> tuple:
-    """Card pages and board data for INDEX.html: (state to save, cards, pages written, failed, removed)."""
+def _kanban(args, root: Path, out: Path, paths: dict, settings: dict, stored: dict, log, links) -> tuple:
+    """Card pages and board data for INDEX.html: (state to save, cards, pages written, failed, removed, Kanban on).
+
+    links (a Links) makes the card pages' links sections while they are written.
+    """
     device = settings["device_name"]
     cards_dir = out / "contents" / "cards"
     if not settings.get("kanban", True):
-        for p in (paths["boards"], paths["cardsearch"]):
+        for p in (paths["boards"], paths["cardsearch"], paths["links"]):
             p.unlink(missing_ok=True)
-        return {}, 0, 0, 0, K.cleanup(cards_dir, set())
+        return {}, 0, 0, 0, K.cleanup(cards_dir, set()), False
     redact = K.hermes_redactor(root)
     if redact is None and stored.get("hermes_redaction") is not False:
         log("  Hermes's own redaction could not be loaded by this Python or by a Python Hermes ships with; "
@@ -786,7 +804,7 @@ def _kanban(args, root: Path, out: Path, paths: dict, settings: dict, stored: di
     noted = stored.get("kanban_missing") if isinstance(stored.get("kanban_missing"), dict) else {}
     res = K.export(root, cards_dir, device=device, prev=prev, prev_boards=prev_boards,
                    old_search=read_search(paths["cardsearch"]), keep_deleted=settings["keep_deleted_chats"],
-                   redact=redact, log=log, noted=noted, stale=stale, delete=cards_ok)
+                   redact=redact, log=log, noted=noted, stale=stale, delete=cards_ok, sections=links.card_sections)
     search = {k: dict(v, **{"del": bool(res["cards"][k].get("deleted"))}) for k, v in res["search"].items()}
     C.write_if_changed(paths["boards"], R.data_js("boards", device, {
         "device": device, "boards": K.boards_data(res["cards"], res["boards"])}))
@@ -794,7 +812,86 @@ def _kanban(args, root: Path, out: Path, paths: dict, settings: dict, stored: di
     # What actually ran: a child that keeps failing rebuilds nothing, the first run it works rebuilds all.
     state = {"cards": res["cards"], "boards": res["boards"], "cards_key": cards_key(res["hermes_redaction"]),
              "kanban_missing": res["notes"], "hermes_redaction": res["hermes_redaction"]}
-    return state, len(res["cards"]), res["written"], res["failed"], res["removed"]
+    return state, len(res["cards"]), res["written"], res["failed"], res["removed"], True
+
+
+def removed_rounds(stored: dict) -> set:
+    """Bot chats an earlier run removed with their deleted card ("removed_rounds" in state.json)."""
+    keys = stored.get("removed_rounds")
+    return {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
+
+
+def _deleted_card_rounds(root: Path, settings: dict, stored: dict, sessions: list, state_ok: bool) -> set:
+    """This run's bot chats of cards deleted in Hermes (logbook_links.deleted_card_rounds).
+
+    Empty in a run with Kanban off or state.json or its cards unreadable. In a run whose boards cannot
+    tell for sure (logbook_kanban.census() is None), only chats removed before stay removed: they have
+    no page left, so keeping them out deletes nothing.
+    """
+    cards = stored.get("cards")
+    if not settings.get("kanban", True) or not state_ok or not isinstance(cards, dict):
+        return set()
+    prev = {k: card_entry(v) for k, v in cards.items()}
+    if any(v is None for v in prev.values()):
+        return set()
+    before = removed_rounds(stored) & {s["key"] for s in sessions if s.get("source") == LN.BOT}
+    try:
+        census = K.census(root)
+        return LN.deleted_card_rounds(census, sessions, prev, before) if census else before
+    except Exception:  # noqa: BLE001 - when in doubt nothing more is removed
+        return before
+
+
+def _relink(entry: dict, page: Path, section, card: bool) -> int:
+    """Give one page this links section when its entry says it holds another; 1 when the file was written."""
+    key = LN.section_key(section)
+    if entry.get("lk") == key:
+        return 0
+    done = LN.relink_page(page, section, card)
+    if done is None:  # unreadable page: left as it is, tried again next run
+        return 0
+    entry["lk"] = key
+    return int(done)
+
+
+class Links:
+    """This run's links between bot chats, cards and chats (logbook_links), made once per run."""
+
+    def __init__(self, paths: dict, chats: list, starts: dict, default_db):
+        self.paths, self.chats, self.starts, self.default_db = paths, chats, starts, default_db
+        self.made = None  # (links, chat sections, card sections)
+
+    def card_sections(self, cards: dict, board_links: dict) -> dict:
+        prev = read_search(self.paths["links"]).get("cards")
+        links = LN.build(board_links, cards, self.chats, self.starts, self.default_db, prev)
+        for key, own in links["own"].items():  # kept for a run that cannot read the card's board
+            cards[key]["own"] = own
+        for key, entry in links["cards"].items():  # its bot chats go with it once Hermes deletes the card
+            cards[key]["rounds"] = entry["chats"]
+        self.made = (links,) + LN.sections(links, self.chats, self.starts)
+        return self.made[2]
+
+    def finish(self, state: dict, cards: dict, kanban, log):
+        """Give every chat page, and each card page not written in this run, its links section where it changed.
+
+        kanban: True (Kanban on: returns the links.js data), False (off: pages keep only their helper chats,
+        returns None) or None (the Kanban part failed: nothing changes). Card pages got theirs from export()
+        (card_sections); when that failed, it said so and nothing changes here either.
+        """
+        if kanban is False:
+            try:
+                self.card_sections({}, {})
+            except Exception as e:  # noqa: BLE001 - links are extra: pages stay as they are
+                log("  " + LN.NOT_UPDATED.format(type(e).__name__))
+        if kanban is None or self.made is None:
+            return None
+        links, chat_sections, card_sections = self.made
+        for c in self.chats:
+            _relink(state[c["k"]], self.paths["contents"] / c["f"], chat_sections.get(c["k"]), False)
+        for key, e in cards.items():
+            if isinstance(e, dict) and isinstance(e.get("file"), str):
+                _relink(e, self.paths["contents"] / "cards" / e["file"], card_sections.get(key), True)
+        return links if kanban else None
 
 
 def _run_locked(args, root: Path, app: Path, settings: dict, log) -> int:
@@ -817,7 +914,8 @@ def _run_locked(args, root: Path, app: Path, settings: dict, log) -> int:
     contents.mkdir(exist_ok=True)
     data_dir.mkdir(exist_ok=True)
     paths.update({"search": data_dir / "search.js", "boards": data_dir / "boards.js",
-                  "cardsearch": data_dir / "cardsearch.js", "media": media_dir, "hermes": root})
+                  "cardsearch": data_dir / "cardsearch.js", "links": data_dir / "links.js", "media": media_dir,
+                  "hermes": root, "contents": contents})
     media_index = read_media_index(media_dir)
     kanban_state = {k: stored[k] for k in KANBAN_STATE_KEYS if k in stored}  # progress saves keep it as is
     if state_ok:
@@ -863,8 +961,20 @@ def _run_locked(args, root: Path, app: Path, settings: dict, log) -> int:
         log(f"  profile {p}: {what} in this run; its {unknown[p]} archived chat(s) and their screenshots are kept")
     if not profiles:
         log("no chats yet")  # Kanban boards are still archived
-    live = {s["key"] for s in sessions} | {k for k in stored_chats if k.split("/", 1)[0] in unknown}
     keep_deleted = settings["keep_deleted_chats"]
+    # Hermes deletes a card with its runs but keeps its bot chats. Without --keep-deleted they go like chats
+    # deleted in Hermes; found before the export, so they are neither exported nor listed.
+    card_gone = _deleted_card_rounds(root, settings, stored, sessions, state_ok)
+    # Kept until the chat leaves state.db, so a later run cannot bring it back; a profile not read in this
+    # run keeps its entries.
+    in_hermes = {s["key"] for s in sessions}
+    removed_later = sorted(k for k in removed_rounds(stored) | (set() if keep_deleted else card_gone)
+                           if k in in_hermes or k.split("/", 1)[0] not in found)
+    if card_gone and not keep_deleted:
+        sessions = [s for s in sessions if s["key"] not in card_gone]
+        if card_gone & set(stored_chats):
+            log("  " + LN.REMOVED.format(len(card_gone & set(stored_chats))))
+    live = {s["key"] for s in sessions} | {k for k in stored_chats if k.split("/", 1)[0] in unknown}
 
     old_search = read_search(paths["search"])
     render_key = hashlib.sha256(json.dumps([RENDER_VERSION, C.VERSION, device, settings["include_system_prompt"],
@@ -959,13 +1069,6 @@ def _run_locked(args, root: Path, app: Path, settings: dict, log) -> int:
     used_media = media_names(state.values())
     ocr_cache = {k: v for k, v in ocr_cache.items() if k in used_media}
 
-    n_cards = k_written = k_failed = k_removed = 0
-    try:
-        kanban_state, n_cards, k_written, k_failed, k_removed = _kanban(args, root, out, paths, settings, stored, log)
-    except Exception as e:  # noqa: BLE001 - a Kanban problem must never stop the chat archive
-        k_failed = 1
-        log(f"  Kanban cards not updated ({type(e).__name__}); their pages are kept")
-
     by_key = {s["key"]: s for s in sessions}
     chats = []
     for k, v in state.items():
@@ -982,12 +1085,31 @@ def _run_locked(args, root: Path, app: Path, settings: dict, log) -> int:
                       "par": par if par in shown else None, "fb": bool(v.get("fb")), "del": bool(v.get("deleted")),
                       "arch": bool(s.get("archived"))})
     chats.sort(key=lambda c: c["l"], reverse=True)
+    starts = {c["k"]: state[c["k"]]["meta"].get("started_at") for c in chats}
+    linker = Links(paths, chats, starts, root / "state.db" if "default" in found else None)
+
+    n_cards = k_written = k_failed = k_removed = 0
+    try:
+        kanban_state, n_cards, k_written, k_failed, k_removed, kanban = _kanban(args, root, out, paths, settings,
+                                                                                stored, log, linker)
+    except Exception as e:  # noqa: BLE001 - a Kanban problem must never stop the chat archive
+        k_failed, kanban = 1, None
+        log(f"  Kanban cards not updated ({type(e).__name__}); their pages are kept")
+
     check_still_ours(archive_root, out, settings)
+    links = linker.finish(state, kanban_state.get("cards") or {}, kanban, log)
     now = dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M UTC%z")
     C.atomic_write_text(data_dir / "catalog.js", R.data_js("catalog", device, {
         "device": device, "updated": now, "generator": C.VERSION, "chats": chats}))
+    if links is not None:
+        # Kept bot chats of deleted cards that are on no kept card: INDEX.html marks their title row.
+        on_cards = {k for c in links["cards"].values() for k in c["chats"]}
+        kept_gone = sorted(k for k in card_gone if k in shown and k not in on_cards) if keep_deleted else []
+        C.write_if_changed(paths["links"], R.data_js("links", device, dict(
+            {"device": device, "cards": links["cards"]}, **({"gone": kept_gone} if kept_gone else {}))))
     C.write_if_changed(out / "INDEX.html", R.render_index(device, [device] + other_devices(archive_root, device)))
     C.atomic_write_text(paths["ocr"], json.dumps(ocr_cache, ensure_ascii=False))
+    kanban_state["removed_rounds"] = removed_later
     _save(paths, render_key, out, state, search, settings, kanban_state)
     failed += k_failed
     log(f"[{device}] chats={len(chats)} cards={n_cards} updated={updated + k_written} renamed={renamed} "

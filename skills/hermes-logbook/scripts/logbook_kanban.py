@@ -25,6 +25,7 @@ from collections import Counter
 from pathlib import Path
 
 import logbook_common as C
+import logbook_links as LN
 import logbook_render as R
 
 # Hermes's column order (hermes_cli/kanban_workflow.py); "archived" is shown only on request.
@@ -84,6 +85,14 @@ TABLES = (
     ("task_runs", ("id", "task_id", "profile", "status", "outcome", "summary", "started_at", "ended_at"),
      ("started_at", "id")),
     ("task_events", ("id", "task_id", "kind", "created_at"), ("created_at", "id")),
+)
+# Read in the same snapshot for logbook_links, never logged as missing: they only add links between cards
+# and chats, and an older Hermes lacks some of them. kanban_notify_subs.chat_id is a chat ID only for chats
+# started in Hermes itself (a gateway's subscription holds that platform's chat number).
+LINK_TABLES = (
+    ("tasks", ("id", "created_by", "created_at"), ("id",)),
+    ("task_runs", ("task_id", "profile", "started_at", "ended_at", "metadata"), ("started_at", "id")),
+    ("kanban_notify_subs", ("task_id", "chat_id", "created_at"), ("created_at",)),
 )
 
 
@@ -146,8 +155,12 @@ def _fetch(con, table: str, cols: tuple, order: tuple, missing: list) -> list:
     return [dict(r) for r in con.execute(sql)]
 
 
-def read_board(db: Path) -> tuple:
-    """({table: rows}, [missing tables and columns]) from one read-only snapshot of a board."""
+def read_board(db: Path, links: dict | None = None) -> tuple:
+    """({table: rows}, [missing tables and columns]) from one read-only snapshot of a board.
+
+    links, when given, gets the LINK_TABLES rows of the same snapshot and, under "missing", the link tables
+    and columns this board lacks; a failure there leaves it empty.
+    """
     if not db.is_file():
         raise OSError(f"{db.name} is missing or not a file")
     con = C.open_db_readonly(db, timeout=10, isolation_level=None)
@@ -161,11 +174,89 @@ def read_board(db: Path) -> tuple:
                 rows[table] = _fetch(con, table, cols, order, missing)
                 if table == "tasks" and ("table tasks" in missing or "tasks.id" in missing):
                     raise BoardError("no tasks table with an id column")
+            if links is not None:
+                lacks = []
+                try:
+                    found = {table: _fetch(con, table, cols, order, lacks) for table, cols, order in LINK_TABLES}
+                    found["missing"] = lacks
+                except sqlite3.Error:
+                    found = {}
+                links.update(found)
         finally:
             con.execute("COMMIT")
     finally:
         con.close()
     return rows, missing
+
+
+def _same_path(a, b) -> bool:
+    return os.path.normcase(os.path.abspath(os.path.expanduser(str(a)))) == os.path.normcase(os.path.abspath(str(b)))
+
+
+def census(root: Path):
+    """Every card and run Hermes keeps under this Hermes home, read read-only, for telling which bot chats
+    belong to cards deleted in Hermes.
+
+    Reads the default board, every named board, and every archived board in kanban/boards/_archived/
+    (an archived board's own folder then holds only a board.json marked archived, which is skipped).
+    Returns {"slugs": live boards read, "tasks": {card key: {"title", "c"}}, "runs": [(card key, run)]
+    (each run with "profile", "start", "end" and "ws", the chat it names),
+    "first", "last": the start times of the earliest and newest run that names its chat}. Titles get
+    the logbook's own mask, as chat titles do; archived boards' cards are keyed "_archived/<folder>/<id>".
+
+    None when that cannot be told for sure: HERMES_KANBAN_HOME or HERMES_KANBAN_DB points at boards
+    other than these, a board (or the default board's kanban.db) is missing or unreadable, a board lacks
+    its runs (with their metadata and end) or subscriptions, or no run names its chat (an older Hermes,
+    or a board Hermes no longer uses).
+    """
+    home = os.environ.get("HERMES_KANBAN_HOME", "").strip()
+    if home and not _same_path(home, root):
+        return None
+    boards = [("default", root / "kanban.db")]
+    folder = root / "kanban" / "boards"
+    try:
+        names = sorted(p.name for p in folder.iterdir())
+    except OSError:
+        names = []
+    for name in names:
+        d = folder / name
+        if name == "_archived":
+            try:
+                kept = sorted(p for p in d.iterdir() if p.is_dir() and os.path.lexists(p / "kanban.db"))
+            except OSError:
+                return None
+            boards += [(f"_archived/{p.name}", p / "kanban.db") for p in kept]
+        elif name != "default" and BOARD_SLUG_RE.match(name) and (d / "board.json").is_file():
+            if not os.path.lexists(d / "kanban.db") and (_board_meta(d) or {}).get("archived"):
+                continue  # Hermes moved this board to _archived and left this marker
+            boards.append((name, d / "kanban.db"))
+    pinned = os.environ.get("HERMES_KANBAN_DB", "").strip()
+    if pinned and not any(_same_path(pinned, db) for _, db in boards):
+        return None
+    tasks, runs = {}, []
+    for slug, db in boards:
+        found = {}
+        try:
+            rows, _ = read_board(db, found)
+        except (BoardError, sqlite3.Error, OSError):
+            return None
+        lacks = found.get("missing")
+        if lacks is None or {"table task_runs", "task_runs.metadata", "task_runs.ended_at",
+                             "table kanban_notify_subs"} & set(lacks):
+            return None
+        for t in rows["tasks"]:
+            if t.get("id") is not None:
+                tasks[f"{slug}/{text(t['id'])}"] = {"title": C.mask_secrets(one_line(t.get("title"))),
+                                                   "c": epoch(t.get("created_at"))}
+        runs += [(f"{slug}/{text(r.get('task_id'))}",
+                  {"profile": one_line(r.get("profile")), "start": epoch(r.get("started_at")),
+                   "end": epoch(r.get("ended_at")), "ws": worker_session(r.get("metadata"))})
+                 for r in found.get("task_runs") or () if r.get("task_id") is not None]
+    named = [r["start"] for _, r in runs if r["ws"] and r["start"] is not None]
+    if not named:
+        return None
+    return {"slugs": {slug for slug, _ in boards if not slug.startswith("_archived/")}, "tasks": tasks,
+            "runs": runs, "first": min(named), "last": max(named)}
 
 
 def hermes_python(root: Path):
@@ -476,8 +567,8 @@ def later_forms(redacted: str) -> tuple:
     return masked, dashed(masked), markdown_text(masked)
 
 
-def batch_texts(read: list) -> set:
-    """Board names and every text cell of the boards read, in each form export() first masks it."""
+def batch_texts(read: list, extra=()) -> set:
+    """Board names, every text cell of the boards read and extra, in each form export() first masks them."""
     out = set()
     for b, got in read:
         out.add(b["name"])
@@ -487,11 +578,41 @@ def batch_texts(read: list) -> set:
                     if isinstance(v, (str, bytes)):
                         t = text(v)
                         out.update((t, t.strip("\n"), one_line(t)))
+    out.update(extra)
     return out
 
 
+def worker_session(metadata):
+    """The chat ID Hermes stamps into a run's metadata JSON (worker_session_id), or None."""
+    try:
+        meta = json.loads(text(metadata)) if metadata else None
+    except (ValueError, RecursionError):
+        return None
+    sid = meta.get("worker_session_id") if isinstance(meta, dict) else None
+    return sid if isinstance(sid, str) and sid.strip() else None
+
+
+def link_rows(rows: dict, found: dict, mask) -> dict:
+    """What logbook_links needs from one board: who made each card and when, runs, links and subscriptions.
+
+    "by" is masked for the pages; "by_raw" is only compared with run profiles and never written.
+    """
+    tasks = {}
+    for t in found.get("tasks") or []:
+        if t.get("id") is not None:
+            by = one_line(t.get("created_by"))
+            tasks[text(t["id"])] = {"by": mask(by) if by else "", "by_raw": by, "c": epoch(t.get("created_at"))}
+    runs = [{"task": text(r.get("task_id")), "profile": one_line(r.get("profile")), "start": epoch(r.get("started_at")),
+             "end": epoch(r.get("ended_at")), "ws": worker_session(r.get("metadata"))}
+            for r in found.get("task_runs") or [] if r.get("task_id") is not None]
+    links = [(text(k.get("parent_id")), text(k.get("child_id"))) for k in rows.get("task_links") or []]
+    notify = [(text(n.get("task_id")), text(n.get("chat_id")).strip()) for n in found.get("kanban_notify_subs") or []
+              if n.get("task_id") is not None and n.get("chat_id") is not None]
+    return {"tasks": tasks, "runs": runs, "links": links, "notify": notify}
+
+
 def export(root: Path, cards_dir: Path, *, device: str, prev: dict, prev_boards: dict, old_search: dict,
-           keep_deleted: bool, redact, log, noted: dict, stale=None, delete: bool = True) -> dict:
+           keep_deleted: bool, redact, log, noted: dict, stale=None, delete: bool = True, sections=None) -> dict:
     """Write a page for every new or changed card under cards_dir and return the new state.
 
     prev holds last run's entries ("<board>/<card id>" -> {"file", "fp", "tile"}); an entry whose
@@ -499,10 +620,13 @@ def export(root: Path, cards_dir: Path, *, device: str, prev: dict, prev_boards:
     until it can. delete=False deletes no page, for a run whose state could not be read.
     stale(hermes) says whether every card must be rebuilt, given whether Hermes's redaction runs;
     it is asked once Hermes's Python has run. "hermes_redaction" in the result says whether it ran.
+    "links" in the result holds link_rows() of each board read in this run. sections(cards, links), given
+    the new card entries and those rows, returns {card key: links section} for the pages written here
+    (logbook_links.sections); an entry's "lk" names the section its page holds.
     """
-    cards, boards, search, notes = {}, {}, {}, {}
+    cards, boards, search, notes, links = {}, {}, {}, {}, {}
     written = failed = 0
-    seen, unread_dirs = set(), set()
+    seen, unread_dirs, pending = set(), set(), []
 
     def keep_board(slug):
         unread_dirs.add(board_dir_name(slug))
@@ -519,16 +643,18 @@ def export(root: Path, cards_dir: Path, *, device: str, prev: dict, prev_boards:
         if missing and missing != noted.get(slug):
             log(f"  board {slug}: older or newer Kanban layout, archived without: {', '.join(missing)}")
 
-    read = []  # every board first, so Hermes's Python is started once per run, not once per board
+    read, link_data = [], {}  # every board first, so Hermes's Python is started once per run, not once per board
     for b in find_boards(root):
         if (not b["db"].is_file() and not any(k.split("/", 1)[0] == b["slug"] for k in prev)
                 and not os.path.lexists(cards_dir / board_dir_name(b["slug"]))):
             continue  # no database and no pages from it: not a board yet
+        link_data[b["slug"]] = {}
         try:
-            read.append((b, read_board(b["db"])))
+            read.append((b, read_board(b["db"], link_data[b["slug"]])))
         except (BoardError, sqlite3.Error, OSError) as e:
             read.append((b, e))
-    if isinstance(redact, ChildRedactor) and not redact.prefetch(batch_texts(read)):
+    makers = {one_line(t.get("created_by")) for d in link_data.values() for t in d.get("tasks") or []} - {""}
+    if isinstance(redact, ChildRedactor) and not redact.prefetch(batch_texts(read, makers)):
         log(f"  Hermes's redaction failed in Hermes's own Python ({redact.error}); "
             "card text is masked by the logbook's own check only")
         redact = None
@@ -560,12 +686,14 @@ def export(root: Path, cards_dir: Path, *, device: str, prev: dict, prev_boards:
             shown_ids = {i: mask(i) for i in ids}
             titles = {i: mask(one_line(t.get("title"))) or shown_ids[i] for i, t in zip(ids, tasks)}
             names = card_names(ids, shown_ids, titles, bdir, taken, mask)
+            board_links = link_rows(rows, link_data.get(slug) or {}, mask)
         except Exception as e:  # noqa: BLE001 - Hermes's redaction failed: write nothing from this board
             failed += 1
             log(f"  board {slug}: could not be masked ({type(e).__name__}); its pages are kept")
             keep_board(slug)
             continue
         boards[slug] = {"name": board["name"], "dir": bdir}
+        links[slug] = board_links
         comments, runs = _by_task(rows["task_comments"]), _by_task(rows["task_runs"])
         events = _by_task([e for e in rows["task_events"] if one_line(e.get("kind")) not in SKIPPED_EVENT_KINDS])
         parents_of, children_of = {}, {}
@@ -590,6 +718,7 @@ def export(root: Path, cards_dir: Path, *, device: str, prev: dict, prev_boards:
             if (old.get("fp") == fp and old.get("file") == names[tid] and old.get("tile") and key in old_search
                     and (cards_dir / names[tid]).is_file()):
                 cards[key] = {"fp": fp, "file": names[tid], "tile": old["tile"]}
+                cards[key].update((k, old[k]) for k in ("lk", "own") if k in old)
                 search[key] = old_search[key]
                 continue
             created = epoch(t.get("created_at"))
@@ -612,11 +741,10 @@ def export(root: Path, cards_dir: Path, *, device: str, prev: dict, prev_boards:
             for side, linked_ids in (("parents", parents), ("children", children)):
                 for link, i in zip(data[side], linked_ids):
                     link["f"] = page_file(names, i)
-            if not (cards_dir / bdir).is_dir():  # one level at a time: a vanished archive folder is never made again
-                cards_dir.mkdir(exist_ok=True)
-                (cards_dir / bdir).mkdir(exist_ok=True)
-            written += C.write_if_changed(cards_dir / names[tid], R.render_card_page(data))
+            pending.append((key, bdir, data, old))
             cards[key] = {"fp": fp, "file": names[tid], "tile": card_tile}
+            if "own" in old:
+                cards[key]["own"] = old["own"]
             search[key] = entry
 
     for k, e in prev.items():  # cards deleted in Hermes, or whose board is gone
@@ -628,10 +756,31 @@ def export(root: Path, cards_dir: Path, *, device: str, prev: dict, prev_boards:
         slug = k.split("/", 1)[0]
         if slug not in boards and slug in prev_boards:
             boards[slug] = prev_boards[slug]
+
+    # Pages are written once every card is known, so each gets its links section (sections(), which may
+    # name any card) in the same write.
+    made = None
+    if sections is not None:
+        try:
+            made = sections(cards, links)
+        except Exception as e:  # noqa: BLE001 - links are extra: the cards are still archived
+            log("  " + LN.NOT_UPDATED.format(type(e).__name__))
+    for key, bdir, data, old in pending:
+        if made is not None:
+            section = made.get(key)
+        else:  # the section an earlier run made and masked
+            section = LN.page_section(cards_dir / old["file"]) if old.get("lk") and old.get("file") else None
+        if section:
+            data["links"] = section
+        if not (cards_dir / bdir).is_dir():  # one level at a time: a vanished archive folder is never made again
+            cards_dir.mkdir(exist_ok=True)
+            (cards_dir / bdir).mkdir(exist_ok=True)
+        written += C.write_if_changed(cards_dir / cards[key]["file"], R.render_card_page(data))
+        cards[key]["lk"] = LN.section_key(section)
     boards = {s: v for s, v in boards.items() if v}
     removed = cleanup(cards_dir, {e["file"] for e in cards.values()}, unread_dirs) if delete else 0
     return {"cards": cards, "boards": boards, "search": search, "notes": notes, "written": written,
-            "failed": failed, "removed": removed, "hermes_redaction": redact is not None}
+            "failed": failed, "removed": removed, "hermes_redaction": redact is not None, "links": links}
 
 
 def boards_data(cards: dict, boards: dict) -> list:

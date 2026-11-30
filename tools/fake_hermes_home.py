@@ -4,6 +4,7 @@ fake `hermes` command. Nothing here reads a real Hermes home.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -58,7 +59,7 @@ print("Exported 1 session")
 
 
 # Snapshot of the Kanban tables in Hermes's hermes_cli/kanban_db.py (SCHEMA_SQL, November 2026),
-# without the notification and attachment tables, which the logbook does not read.
+# without the attachment tables, which the logbook does not read.
 KANBAN_SCHEMA = """
 CREATE TABLE tasks (
     id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT, assignee TEXT, status TEXT NOT NULL,
@@ -82,6 +83,10 @@ CREATE TABLE task_runs (
     claim_lock TEXT, claim_expires INTEGER, worker_pid INTEGER, worker_started_at INTEGER,
     max_runtime_seconds INTEGER, last_heartbeat_at INTEGER, started_at INTEGER NOT NULL, ended_at INTEGER,
     outcome TEXT, summary TEXT, metadata TEXT, error TEXT);
+CREATE TABLE kanban_notify_subs (
+    task_id TEXT NOT NULL, platform TEXT NOT NULL, chat_id TEXT NOT NULL, thread_id TEXT NOT NULL DEFAULT '',
+    user_id TEXT, user_id_alt TEXT, chat_type TEXT, notifier_profile TEXT, delivery_mode TEXT NOT NULL DEFAULT 'notify',
+    delivery_metadata TEXT, created_at INTEGER NOT NULL, last_event_id INTEGER NOT NULL DEFAULT 0);
 """
 
 
@@ -104,11 +109,12 @@ class FakeBoard:
         finally:
             con.close()
 
-    def card(self, tid, title, status="todo", t=0.0, body=None, assignee=None, completed=None, result=None):
-        self.sql("insert into tasks (id, title, status, created_at, body, assignee, completed_at, result) "
-                 "values (?, ?, ?, ?, ?, ?, ?, ?)",
+    def card(self, tid, title, status="todo", t=0.0, body=None, assignee=None, completed=None, result=None,
+             created_by=None):
+        self.sql("insert into tasks (id, title, status, created_at, body, assignee, completed_at, result, created_by) "
+                 "values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                  (tid, title, status, int(T0 + t), body, assignee,
-                  None if completed is None else int(T0 + completed), result))
+                  None if completed is None else int(T0 + completed), result, created_by))
 
     def link(self, parent, child):
         self.sql("insert into task_links values (?, ?)", (parent, child))
@@ -117,10 +123,18 @@ class FakeBoard:
         self.sql("insert into task_comments (task_id, author, body, created_at) values (?, ?, ?, ?)",
                  (tid, author, body, int(T0 + t)))
 
-    def run(self, tid, profile, outcome, summary, start=0.0, end=None, status="done"):
-        self.sql("insert into task_runs (task_id, profile, status, started_at, ended_at, outcome, summary) "
-                 "values (?, ?, ?, ?, ?, ?, ?)",
-                 (tid, profile, status, int(T0 + start), None if end is None else int(T0 + end), outcome, summary))
+    def run(self, tid, profile, outcome, summary, start=0.0, end=None, status="done", metadata=None):
+        """metadata: a dict stored as JSON (Hermes puts the bot chat's ID there), or text stored as it is."""
+        meta = json.dumps(metadata) if isinstance(metadata, dict) else metadata
+        self.sql("insert into task_runs (task_id, profile, status, started_at, ended_at, outcome, summary, metadata) "
+                 "values (?, ?, ?, ?, ?, ?, ?, ?)",
+                 (tid, profile, status, int(T0 + start), None if end is None else int(T0 + end), outcome, summary,
+                  meta))
+
+    def notify(self, tid, chat_id, t=0.0, platform="desktop"):
+        """The subscription Hermes adds for the chat that made a card, so it can report back there."""
+        self.sql("insert into kanban_notify_subs (task_id, platform, chat_id, created_at) values (?, ?, ?, ?)",
+                 (tid, platform, chat_id, int(T0 + t)))
 
     def event(self, tid, kind, t=0.0):
         self.sql("insert into task_events (task_id, kind, created_at) values (?, ?, ?)", (tid, kind, int(T0 + t)))
@@ -187,6 +201,16 @@ class FakeHermes:
         exp.mkdir(parents=True, exist_ok=True)
         (exp / f"{chat['id']}.json").write_text(json.dumps(chat), encoding="utf-8")
 
+    def messages(self, sid, rows, profile="default"):
+        """Store message rows [(role, text, seconds after T0)] for a chat in its state.db, as Hermes keeps them."""
+        con = sqlite3.connect(self.home(profile) / "state.db")
+        con.execute("create table if not exists messages (id integer primary key autoincrement, session_id text, "
+                    "role text, content text, timestamp real)")
+        con.executemany("insert into messages (session_id, role, content, timestamp) values (?, ?, ?, ?)",
+                        [(sid, role, text, T0 + t) for role, text, t in rows])
+        con.commit()
+        con.close()
+
     def remove(self, sid, profile="default"):
         con = sqlite3.connect(self.home(profile) / "state.db")
         con.execute("delete from sessions where id = ?", (sid,))
@@ -210,12 +234,26 @@ class FakeHermes:
         (app / "settings.json").write_text(json.dumps(s), encoding="utf-8")
         return app / "settings.json"
 
-    def run(self, *extra) -> int:
+    def run(self, *extra, env=None) -> int:
+        """One archive run. Hermes's board location follows this home, as when the logbook runs beside it;
+        env sets (or, with None, unsets) other environment variables for the run."""
         import archive
         import logbook_kanban
         saved = logbook_kanban.hermes_redactor
+        changes = {"HERMES_KANBAN_HOME": str(self.root), "HERMES_KANBAN_DB": None, **(env or {})}
+        before = {k: os.environ.get(k) for k in changes}
         logbook_kanban.hermes_redactor = lambda root: self.redactor  # never load a real Hermes here
         try:
+            for k, v in changes.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
             return archive.main(["--hermes-home", str(self.root), "--quiet", *extra])
         finally:
             logbook_kanban.hermes_redactor = saved
+            for k, v in before.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v

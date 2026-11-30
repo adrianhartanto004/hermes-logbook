@@ -10,7 +10,7 @@ real chats, cards, pages or logs.
 
 | It does | It never does |
 |---|---|
-| Opens each Hermes profile's chat database (`state.db`) read-only, to see which chats changed | Write to Hermes's databases, or copy them |
+| Opens each Hermes profile's chat database (`state.db`) read-only, to see which chats changed, and searches the default profile's messages for a Kanban card's ID to find the chat that made it | Write to Hermes's databases, or copy them, or store message text it read only to link a card |
 | Runs `hermes sessions export --redact` for each changed chat, with only a short list of environment variables (no keys or tokens) | Open Hermes's `.env`, `auth.json` or `config.yaml` |
 | Opens each Kanban board database (`kanban.db`) read-only, in one read transaction | Write to a board, or copy its database file |
 | Runs Hermes's own redaction on card text, in its own process or in Hermes's own Python (one child process per run) | Write card text that has not been through at least its own check |

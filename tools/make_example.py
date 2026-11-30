@@ -142,34 +142,83 @@ def laptop(h: FakeHermes) -> None:
                          "`http://localhost:5173` to the API's allowed origins, so it sends an "
                          "`Access-Control-Allow-Origin` header, then reload the page.", s + 15),
     ]))
+    s = at(2, 8, 55)
+    h.add(chat("20260302_085500_5d2c7e", "Plan the dashboard's first week", "desktop", [
+        msg("user", "Put the weather dashboard's first week on the Kanban board: the forecast chart first, then the "
+                    "chart library question and dark mode.", s),
+        msg("assistant", "", s + 5, tool_calls=[tool_call("kanban", {"action": "create", "assignee": "coder",
+                                                                     "title": "Build the 7-day forecast chart"})]),
+        msg("tool", '{"output": "Created t_5c1e01 on the board weather-dashboard.", "exit_code": 0}', s + 8,
+            tool_name="kanban"),
+        msg("assistant", "The chart card is on the board for the coder bot. The library comparison and dark mode "
+                         "follow once it is done, and I will report back here.", s + 20),
+    ]))
+    s = at(3, 9, 20)  # a helper Hermes started from the chart chat
+    h.add(chat("20260303_092000_8b1f4a", "Find a small chart library", "subagent", [
+        msg("user", "Find two small JavaScript chart libraries that draw lines and bars on one canvas.", s),
+        msg("assistant", "Chart.js and uPlot both draw several series on one canvas; uPlot is far smaller.", s + 30),
+    ]), parent_session_id="20260303_091500_3e8b21")
+    s = at(13, 7)
+    h.add(chat("20260313_070000_1c9e33", "Summarise today's forecast", "oneshot", [
+        msg("user", "Summarise today's forecast for the dashboard's morning note in one sentence.", s),
+        msg("assistant", "Dry and mild, 14 °C at noon, with a 20 % chance of rain after six.", s + 6),
+    ]))
+    # One chat per round of work on a card, in the bot's own profile, named after the card.
+    for sid, title, profile, start, ask, reply in (
+            ("20260305_100100_c0d001", "Build the 7-day forecast chart", "coder", at(5, 10, 1),
+             "Work on the card t_5c1e01: Build the 7-day forecast chart.",
+             "Blocked: /api/forecast has no rain data yet, so the bars cannot be drawn."),
+            ("20260306_140100_c0d002", "Build the 7-day forecast chart #2", "coder", at(6, 14, 1),
+             "Work on the card t_5c1e01: Build the 7-day forecast chart.",
+             "Done: highs and lows as two lines, rain as bars, checked on a phone-sized window."),
+            ("20260307_080100_c0d003", "Show weather alerts", "coder", at(7, 8, 1),
+             "Work on the card t_5c1e04: Show weather alerts.",
+             "Blocked: the server has no alerts endpoint yet."),
+            ("20260309_100100_7e5001", "Compare chart libraries: Chart.js vs uPlot", "researcher", at(9, 10, 1),
+             "Work on the card t_5c1e02: Compare chart libraries: Chart.js vs uPlot.",
+             "uPlot is far smaller and faster; Chart.js has nicer tooltips. Draft in the card's comments."),
+            ("20260314_170100_c0d004", "Add dark mode", "coder", at(14, 17, 1),
+             "Work on the card t_5c1e03: Add dark mode.", "Reading the system colour setting in the header first.")):
+        h.add(chat(sid, title, "kanban", [msg("user", ask, start), msg("assistant", reply, start + 600)]),
+              profile=profile)
     b = h.board("weather-dashboard", name="Weather dashboard")
     b.card("t_5c1e01", "Build the 7-day forecast chart", status="done", t=at(2, 9), assignee="coder",
-           completed=at(6, 17),
+           completed=at(6, 17), created_by="default",
            body="Show the next seven days as a chart on the dashboard's main page.\n\n- high and low temperature\n"
                 "- chance of rain as bars\n- a tooltip with the exact values",
            result="Chart added: highs and lows as two lines, rain as bars, and it redraws when the window is resized.")
     b.card("t_5c1e02", "Compare chart libraries: Chart.js vs uPlot", status="review", t=at(3, 9),
-           assignee="researcher", body="Which one is smaller, and fast enough for a week of hourly data?")
+           assignee="researcher", body="Which one is smaller, and fast enough for a week of hourly data?",
+           created_by="default")
     b.card("t_5c1e03", "Add dark mode", status="running", t=at(4, 9), assignee="coder",
-           body="Follow the system setting, with a switch in the header. The chart colours change too.")
-    b.card("t_5c1e04", "Show weather alerts", status="blocked", t=at(4, 10),
+           body="Follow the system setting, with a switch in the header. The chart colours change too.",
+           created_by="default")
+    b.card("t_5c1e04", "Show weather alerts", status="blocked", t=at(4, 10), created_by="dashboard",
            body="Waiting for the alerts endpoint on the server before the banner can be built.")
     b.card("t_5c1e05", "Check colour contrast for accessibility", status="scheduled", t=at(5, 9),
-           assignee="reviewer", body="Check text, chart lines and the alert banner in both themes.")
-    b.card("t_5c1e06", "Animated rain background", status="archived", t=at(1, 18),
+           assignee="reviewer", body="Check text, chart lines and the alert banner in both themes.",
+           created_by="dashboard")
+    b.card("t_5c1e06", "Animated rain background", status="archived", t=at(1, 18), created_by="dashboard",
            body="Old idea, parked: it used too much CPU on older laptops.")
     b.link("t_5c1e01", "t_5c1e02")
     b.link("t_5c1e01", "t_5c1e03")
+    b.notify("t_5c1e01", "20260302_085500_5d2c7e", t=at(2, 9))  # Hermes reports back to the chat that made it
     b.comment("t_5c1e01", "researcher", "The forecast comes from /api/forecast, one entry per day.", t=at(2, 10))
     b.comment("t_5c1e01", "reviewer", "Looks good. The tooltips work with the keyboard too.", t=at(6, 16))
     b.comment("t_5c1e02", "researcher", "Draft: uPlot is far smaller and faster; Chart.js has nicer tooltips "
                                         "out of the box.", t=at(9, 11))
     b.comment("t_5c1e04", "reviewer", "Blocked until the server has an alerts endpoint.", t=at(7, 9))
+    # Each run's metadata names its chat, except the second chart round's, which is found by its start time.
+    b.run("t_5c1e01", "coder", "blocked", "The forecast API has no rain data yet.", start=at(5, 10),
+          end=at(5, 10, 40), metadata={"worker_session_id": "20260305_100100_c0d001"})
     b.run("t_5c1e01", "coder", "completed", "Built the chart and checked it on a phone-sized window.",
           start=at(6, 14), end=at(6, 17))
+    b.run("t_5c1e04", "coder", "blocked", "The server has no alerts endpoint yet.", start=at(7, 8),
+          end=at(7, 8, 40), metadata={"worker_session_id": "20260307_080100_c0d003"})
     b.run("t_5c1e02", "researcher", "completed", "Drew the same chart with both and compared size and speed.",
-          start=at(9, 10), end=at(9, 11))
-    b.run("t_5c1e03", "coder", None, None, start=at(14, 17), status="running")
+          start=at(9, 10), end=at(9, 11), metadata={"worker_session_id": "20260309_100100_7e5001"})
+    b.run("t_5c1e03", "coder", None, None, start=at(14, 17), status="running",
+          metadata={"worker_session_id": "20260314_170100_c0d004"})
     for tid, kind, t in (("t_5c1e01", "created", at(2, 9)), ("t_5c1e01", "claimed", at(6, 14)),
                          ("t_5c1e01", "heartbeat", at(6, 15)), ("t_5c1e01", "completed", at(6, 17)),
                          ("t_5c1e03", "created", at(4, 9)), ("t_5c1e03", "claimed", at(14, 17)),
@@ -203,6 +252,14 @@ def desktop(h: FakeHermes) -> None:
         msg("user", "Give me five short names for my weather dashboard.", s),
         msg("assistant", "1. Sky Glance\n2. Seven Days\n3. Front Window\n4. Rain or Shine\n5. Morning Sky", s + 8),
     ]))
+    for sid, title, start, ask, reply in (
+            ("20260312_140100_c0d101", "Cache forecast responses for 10 minutes", at(12, 14, 1),
+             "Work on the card t_9d4b04: Cache forecast responses for 10 minutes.",
+             "Done: forecasts are kept for 10 minutes per place, with a test."),
+            ("20260313_100100_c0d102", "Write API tests with pytest", at(13, 10, 1),
+             "Work on the card t_9d4b05: Write API tests with pytest.", "Faking the provider first.")):
+        h.add(chat(sid, title, "kanban", [msg("user", ask, start), msg("assistant", reply, start + 600)]),
+              profile="coder")
     b = h.board("weather-api", name="Weather API")
     b.card("t_9d4b01", "Rate-limit the public endpoints", status="todo", t=at(9, 10),
            body="One busy page should not use up the forecast provider's daily quota.")
@@ -214,9 +271,11 @@ def desktop(h: FakeHermes) -> None:
     b.card("t_9d4b04", "Cache forecast responses for 10 minutes", status="done", t=at(10, 12), assignee="coder",
            completed=at(12, 15), body="The provider updates its forecast every 10 minutes, so ask it at most once "
                                       "per place in that time.",
-           result="Forecasts are kept in memory for 10 minutes per place; calls to the provider dropped by 80 %.")
+           result="Forecasts are kept in memory for 10 minutes per place; calls to the provider dropped by 80 %.",
+           created_by="default")
     b.card("t_9d4b05", "Write API tests with pytest", status="running", t=at(11, 9), assignee="coder",
-           body="Cover /api/forecast and the error replies, with the provider faked so the tests run offline.")
+           body="Cover /api/forecast and the error replies, with the provider faked so the tests run offline.",
+           created_by="dashboard")
     b.card("t_9d4b06", "Deploy to a small VPS", status="blocked", t=at(11, 10),
            body="Waiting for the server to be paid for before setting it up.")
     b.card("t_9d4b07", "Return errors as JSON", status="review", t=at(12, 9), assignee="coder",
@@ -226,9 +285,11 @@ def desktop(h: FakeHermes) -> None:
     b.link("t_9d4b01", "t_9d4b03")
     b.comment("t_9d4b04", "reviewer", "Checked: a second request within 10 minutes comes from the cache.",
               t=at(12, 16))
+    b.notify("t_9d4b04", "20260310_103000_d13b58", t=at(10, 12))
     b.run("t_9d4b04", "coder", "completed", "Added the cache and a test that the second request skips the provider.",
-          start=at(12, 14), end=at(12, 15))
-    b.run("t_9d4b05", "coder", None, None, start=at(13, 10), status="running")
+          start=at(12, 14), end=at(12, 15), metadata={"worker_session_id": "20260312_140100_c0d101"})
+    b.run("t_9d4b05", "coder", None, None, start=at(13, 10), status="running",
+          metadata={"worker_session_id": "20260313_100100_c0d102"})
     for tid, kind, t in (("t_9d4b04", "created", at(10, 12)), ("t_9d4b04", "claimed", at(12, 14)),
                          ("t_9d4b04", "completed", at(12, 15))):
         b.event(tid, kind, t)

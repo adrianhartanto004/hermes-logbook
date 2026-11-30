@@ -570,7 +570,7 @@ def search_entry(data: dict, file: str) -> dict:
 _DATA_HEADER = "/* hermes-logbook data file (generated; do not edit) */"
 
 
-DATA_KINDS = ("catalog", "search", "boards", "cardsearch")
+DATA_KINDS = ("catalog", "search", "boards", "cardsearch", "links")
 
 
 def data_js(kind: str, device: str, obj) -> str:
@@ -700,6 +700,43 @@ function md(src){
 }
 """
 
+# A page's links to Kanban cards and other chats ("links" in its data, see logbook_links.sections). Only
+# page names this tool makes become links, as in INDEX.html.
+_LINKS_JS = r"""
+const NAMES={triage:'Triage',todo:'Todo',scheduled:'Scheduled',ready:'Ready',running:'Running',blocked:'Blocked',review:'Review',done:'Done',archived:'Archived'};
+function stName(s){return Object.prototype.hasOwnProperty.call(NAMES,s)?NAMES[s]:String(s)}
+const PAGE_FILE=/^(?:\d{4}-\d{2}-\d{2}|undated)-[a-z0-9][a-z0-9-]*\.html$/,CARD_FILE=/^[a-z0-9_-]+\/[a-z0-9][a-z0-9_-]*\.html$/;
+function isObj(x){return x!==null&&typeof x==='object'&&!Array.isArray(x)}
+function objList(x){return Array.isArray(x)?x.filter(isObj):[]}
+function plural(n,w){return n+' '+w+(n===1?'':'s')}
+function chatA(x,up,label){const t=label==null?esc(x.t):label;return PAGE_FILE.test(String(x.f))?'<a href="'+esc(up+encodeURIComponent(x.f))+'"'+(x.ts?' title="'+esc(x.ts)+'"':'')+'>'+t+'</a>':t}
+function cardA(x,up){return CARD_FILE.test(String(x.f))?'<a href="'+esc(up+String(x.f).split('/').map(encodeURIComponent).join('/'))+'">'+esc(x.t)+'</a>':esc(x.t)}
+function rounds(list,up){return '<span class="rounds">'+list.map(x=>chatA(x,up,esc(x.label))).join('')+'</span>'}
+function madeBy(by){by=typeof by==='string'?by:'';return by==='dashboard'?'made on the board':by==='default'||by==='user'?'made by Hermes':by?'made by the '+esc(by)+' bot':''}
+function cardBox(c,cardUp,chatUp){
+  const r=objList(c.rounds),st=typeof c.st==='string'?c.st:'';
+  return '<div class="cg"><div class="cg-h">'+cardA(c,cardUp)+(st?'<span class="badge'+(Object.prototype.hasOwnProperty.call(NAMES,st)?' s-'+st:'')+'">'+esc(stName(st))+'</span>':'')
+    +(c.del===true?'<span class="badge">deleted in Hermes</span>':'')
+    +' <span class="mut">'+(r.length?plural(r.length,'bot chat'):'no bot chats yet')+'</span></div>'+(r.length?rounds(r,chatUp):'')+'</div>';
+}
+"""
+
+_LINKS_CSS = r"""
+.kw{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:8px 14px;margin:0 0 16px;font-size:13.5px}
+.kw>summary{font-weight:600}
+.kw .cg{margin:8px 0;padding:8px 12px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--card2)}
+.kw .cg-h{margin-bottom:7px}
+.kw .badge{display:inline-block;font-size:11.5px;border:1px solid var(--bd);border-radius:10px;padding:0 7px;margin-left:8px;color:var(--mut)}
+.kw>.badge:first-child{margin-left:0}
+.kw .badge.s-running,.kw .badge.s-ready,.kw .badge.s-review{border-color:var(--acc);color:var(--acc)}
+.kw .badge.s-blocked{border-color:var(--bad);color:var(--bad)}
+.kw .rounds{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:6px}
+.kw .rounds a{font-size:12.5px;padding:2px 9px;border:1px solid var(--bd);border-radius:8px;background:var(--card);text-decoration:none}
+.kw .rounds a:hover,.kw .rounds a:focus-visible{border-color:var(--acc)}
+.kwline{font-size:13px;color:var(--mut);margin:0 0 14px}
+@media (max-width:640px),(pointer:coarse){.kw .rounds a{display:inline-flex;align-items:center;min-height:44px}.kw>summary{padding:12px 0}}
+"""
+
 _PAGE = r"""<!doctype html>
 <html lang="en"><head>
 __HEAD__
@@ -772,6 +809,7 @@ button{min-height:44px;padding:0 14px}
 .work>summary,.notice-start>summary,.toc>summary,.sys>summary,.reason>summary,.item>summary,.shot .ocr>summary{padding-top:12px;padding-bottom:12px;line-height:20px}
 .toc a{display:block;padding:12px 0;line-height:20px}
 }
+__LINKS_CSS__
 </style></head><body><div class="wrap">
 <header>
   <h1 id="t">__HEADING__</h1>
@@ -790,7 +828,7 @@ button{min-height:44px;padding:0 14px}
 <script>__SCRIPT__</script></body></html>
 """
 
-_PAGE_JS = _ascii(_MD_JS + r"""const $=id=>document.getElementById(id);
+_PAGE_JS = _ascii(_MD_JS + _LINKS_JS + r"""const $=id=>document.getElementById(id);
 let D=null;
 try{D=JSON.parse($('data').textContent);if(!D||!Array.isArray(D.turns))D=null}catch(e){D=null}
 function shots(list){
@@ -831,6 +869,22 @@ function turnHTML(t){
   return s+segs(t.after);
 }
 function label(t){return t.user?t.user.text:(t.notice?'\u24d8 '+t.notice.text:'(start)')}
+// A bot chat names its card; a chat that started cards or has helper chats lists them, folded.
+function linksHTML(k){
+  if(!isObj(k))return '';
+  let h='';
+  const b=k.bot;
+  if(isObj(b)&&isObj(b.card)){const by=madeBy(b.by);h+='<p class="kwline">Bot chat <b>'+esc(b.label)+'</b> for the card '+cardA(b.card,'cards/')+(isObj(b.from)?', started from the chat '+chatA(b.from,'')+'.':' ('+(by?by+', so it':'so it')+' is listed in the Boards tab).')+'</p>'}
+  const cards=objList(k.cards),help=objList(k.helpers);
+  if(cards.length||help.length){
+    const nb=cards.reduce((s,c)=>s+objList(c.rounds).length,0),parts=[];
+    if(cards.length)parts.push(plural(cards.length,'card')+(nb?', '+plural(nb,'bot chat'):''));
+    if(help.length)parts.push(plural(help.length,'helper chat'));
+    h+='<details class="kw"><summary>Work started from this chat: '+parts.join(' \u00b7 ')+'</summary>'+cards.map(c=>cardBox(c,'cards/','')).join('')
+      +(help.length?'<div class="cg"><div class="cg-h">Helper chats</div><span class="rounds">'+help.map(x=>chatA(x,'',esc(String(x.t).slice(0,60)))).join('')+'</span></div>':'')+'</details>';
+  }
+  return h;
+}
 function render(){
   document.title=D.title+' \u00b7 '+D.device;
   $('t').textContent=D.title;
@@ -847,7 +901,7 @@ function render(){
     out+='<section class="turn" id="turn-'+k+'">'+(head?'<h2 class="turn-n">'+head+'</h2>':'')+turnHTML(t)+'</section>';
   });
   if(!D.turns.length&&!basic)out='<p class="mut">This chat has no messages to show.</p>';
-  $('main').innerHTML=out;
+  $('main').innerHTML=linksHTML(D.links)+out;
 }
 function broken(){
   document.title='Page could not be read';
@@ -878,7 +932,7 @@ def _head(csp: str) -> str:
 def render_page(data: dict) -> str:
     title = html.escape(f"{data['title']} · {data['device']}")
     return _fill(_PAGE, HEAD=_head(_CSP_PAGE.format(script=_script_hash(_PAGE_JS))), TITLE=title,
-                 HEADING=html.escape(data["title"]), BASE_CSS=_BASE_CSS, SCRIPT=_PAGE_JS, VERSION=VERSION,
+                 HEADING=html.escape(data["title"]), BASE_CSS=_BASE_CSS, LINKS_CSS=_LINKS_CSS, SCRIPT=_PAGE_JS, VERSION=VERSION,
                  DATA=_json_for_html(data))
 
 
@@ -920,6 +974,7 @@ pre code{border:0;padding:0;background:none}
 .bar nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 6px}
 .rel a{display:inline-flex;align-items:center;min-height:44px;padding-right:6px}
 }
+__LINKS_CSS__
 </style></head><body><div class="wrap">
 <header>
   <h1 id="t">__HEADING__</h1>
@@ -933,13 +988,20 @@ pre code{border:0;padding:0;background:none}
 <script>__SCRIPT__</script></body></html>
 """
 
-_CARD_JS = _ascii(_MD_JS + r"""const $=id=>document.getElementById(id);
-const NAMES={triage:'Triage',todo:'Todo',scheduled:'Scheduled',ready:'Ready',running:'Running',blocked:'Blocked',review:'Review',done:'Done',archived:'Archived'};
+_CARD_JS = _ascii(_MD_JS + _LINKS_JS + r"""const $=id=>document.getElementById(id);
+const CHATS='__CHATS__';
 let D=null;
 try{D=JSON.parse($('data').textContent);if(!D||D.kind!=='card'||!Array.isArray(D.comments))D=null}catch(e){D=null}
-function stName(s){return Object.prototype.hasOwnProperty.call(NAMES,s)?NAMES[s]:s}
 function rel(list){return list.map(c=>c.f?'<a href="'+esc(encodeURIComponent(c.f))+'">'+esc(c.t)+'</a>':esc(c.t)+' <span class="mut">(not in the archive)</span>').join(', ')}
 function section(title,body){return '<section><h2>'+title+'</h2>'+body+'</section>'}
+// Which chat or card this card came from, and its bot chats. CHATS is the way to the chat pages.
+function linksHTML(k){
+  if(!isObj(k))return '';
+  const by=madeBy(k.by),r=objList(k.rounds);
+  let h=isObj(k.from)?'Started from the chat '+chatA(k.from,CHATS)+'.':isObj(k.parent)?'Made from the card '+cardA(k.parent,'../')+'.':'No chat started this card'+(by?' ('+by+')':'')+'.';
+  h+=' '+(r.length?'Bot chats for this card ('+r.length+'): '+rounds(r,CHATS):'No bot chats yet.');
+  return '<section class="kw">'+(k.deleted===true?'<span class="badge">deleted in Hermes</span> ':'')+h+'</section>';
+}
 function none(text){return '<p class="empty">'+text+'</p>'}
 function render(){
   document.title=D.title+' · '+D.board+' · '+D.device;
@@ -947,7 +1009,7 @@ function render(){
   $('m').innerHTML='Kanban card on <b>'+esc(D.device)+'</b> &middot; board '+esc(D.board)+' &middot; <code>'+esc(D.id)+'</code>';
   $('back').href=$('back').getAttribute('href')+'#boards/'+encodeURIComponent(D.device)+'/'+encodeURIComponent(D.boardSlug);
   $('f').innerHTML='Read-only copy made by hermes-logbook '+esc(D.generator)+'. To change this card, open Hermes on '+esc(D.device)+'.';
-  let out='<dl class="facts"><dt>Status</dt><dd><span class="st">'+esc(stName(D.status))+'</span></dd>'
+  let out=linksHTML(D.links)+'<dl class="facts"><dt>Status</dt><dd><span class="st">'+esc(stName(D.status))+'</span></dd>'
     +'<dt>Board</dt><dd>'+esc(D.board)+'</dd>'
     +'<dt>Assignee</dt><dd>'+(D.assignee?esc(D.assignee):'<span class="mut">nobody</span>')+'</dd>'
     +'<dt>Created</dt><dd>'+(D.created?esc(D.created):'<span class="mut">unknown</span>')+'</dd>'
@@ -967,13 +1029,14 @@ function broken(){
   $('main').innerHTML='<div class="bad-page" role="alert"><p>The card data in this page is damaged or incomplete.</p><p>Rebuild the archive with <code>archive.py --full</code>, or ask Hermes to rebuild the logbook. Then reload this page.</p></div>';
 }
 if(D){try{render()}catch(e){broken()}}else broken();
-""")
+""").replace("__CHATS__", "../" * (len(_CARD_FOLDERS) - 1))  # chat pages sit in contents/
 
 
 def render_card_page(data: dict) -> str:
     title = html.escape(f"{data['title']} · {data['board']} · {data['device']}")
     return _fill(_CARD_PAGE, HEAD=_head(_CSP_PAGE.format(script=_script_hash(_CARD_JS))), TITLE=title,
-                 HEADING=html.escape(data["title"]), BASE_CSS=_BASE_CSS, SCRIPT=_CARD_JS, VERSION=VERSION,
+                 HEADING=html.escape(data["title"]), BASE_CSS=_BASE_CSS, LINKS_CSS=_LINKS_CSS, SCRIPT=_CARD_JS,
+                 VERSION=VERSION,
                  BACK="../" * len(_CARD_FOLDERS) + "INDEX.html",  # built from the page's depth
                  DATA=_json_for_html(data))
 
@@ -1039,6 +1102,21 @@ mark{background:rgba(227,179,65,.35);color:var(--fg);border-radius:3px}
 .tile .sum{display:block;color:var(--mut);font-size:13px;margin-top:2px;overflow-wrap:anywhere}
 .tile .tm{display:block;color:var(--mut);font-size:12px;margin-top:4px}
 .tile .badge{margin-left:0;margin-top:4px}
+.fold{margin-left:10px;font-size:12.5px;line-height:1.7;padding:0 10px 0 8px;border-radius:10px;border:1px solid var(--ctl);background:transparent;color:var(--fg);white-space:nowrap;min-height:0}
+.fold::before{content:"\25B8";display:inline-block;width:1.1em;font-size:1.15em}
+.fold[aria-expanded="true"]::before{content:"\25BE"}
+.fold:hover,.fold[aria-expanded="true"]{border-color:var(--acc)}
+tr:has(+ tr.sub:not([hidden]))>td{background:var(--card2)}
+tr.sub>td{background:var(--card2);padding:2px 14px 12px 14px}
+tr.sub>td:first-child{padding:0}
+.cg{margin:0 0 8px;padding:8px 12px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--card)}
+.cg-h{font-size:13.5px;margin-bottom:7px}
+.cg-h .badge{margin-left:8px}
+.badge.s-running,.badge.s-ready,.badge.s-review{border-color:var(--acc);color:var(--acc)}
+.badge.s-blocked{border-color:var(--bad);color:var(--bad)}
+.rounds{display:flex;flex-wrap:wrap;gap:6px 8px}
+.rounds a{font-size:12.5px;padding:2px 9px;border:1px solid var(--bd);border-radius:8px;background:var(--card2);text-decoration:none}
+.rounds a:hover,.rounds a:focus-visible{border-color:var(--acc)}
 @media (max-width:600px){
 table.list,table.list tbody{display:block}
 table.list thead{display:none}
@@ -1060,6 +1138,8 @@ input,select{min-height:44px}
 .chk{min-height:44px;padding:0 4px}
 .chk input{width:22px;height:22px;min-height:0}
 table.list td.ttl>a,.res>a{display:block;padding:11px 0;line-height:22px}
+.fold{min-height:44px;margin:0}
+.rounds a{display:inline-flex;align-items:center;min-height:44px}
 .tile{min-height:44px;padding:11px 12px}
 }
 </style></head><body><div class="wrap">
@@ -1070,6 +1150,7 @@ table.list td.ttl>a,.res>a{display:block;padding:11px 0;line-height:22px}
 <main>
 <div class="top" id="views" role="group" aria-label="Show"></div>
 <div class="top" id="chips" role="group" aria-label="Show chats from"></div>
+<div class="top" id="grp-ui"><label class="chk"><input type="checkbox" id="flat"> Show every bot chat as its own row</label></div>
 <div class="top" id="boards-ui" hidden>
   <div class="fld sel"><label for="bd">Device</label><select id="bd"></select></div>
   <div class="fld sel"><label for="bb">Board</label><select id="bb"></select></div>
@@ -1095,7 +1176,7 @@ const $=id=>document.getElementById(id);
 const C=JSON.parse($('cfg').textContent);
 // Data by the folder each file was loaded from, never by the device name written inside it: a renamed or
 // copied folder (a sync tool's conflict copy, a restored backup) still names the device it came from.
-const L={catalog:{},search:{},boards:{},cardsearch:{}};
+const L={catalog:{},search:{},boards:{},cardsearch:{},links:{}};
 const SUB='Read-only copies of your Hermes chats and Kanban boards. To continue a chat or change a card, open Hermes on that device.';
 const NAMES={triage:'Triage',todo:'Todo',scheduled:'Scheduled',ready:'Ready',running:'Running',blocked:'Blocked',review:'Review',done:'Done',archived:'Archived'};
 let view='chats',dev='*',bdev='',bslug='',showArch=false;
@@ -1179,11 +1260,113 @@ function chips(all){
     const again=[...el.querySelectorAll('button')].find(x=>x.getAttribute('data-d')===dev);if(again)again.focus();
   }});
 }
+let G=null,FK=[];
+const FOLD=Object.create(null);
+function plural(n,w){return n+' '+w+(n===1?'':'s')}
+function baseTitle(t){return String(t).replace(/\s+#\d+$/,'').replace(/\s*\u2026+$/,'')}
+// links.js of each device names, for each Kanban card, its bot chats and the chat that started it or an
+// ancestor card. Bot chats fold under that chat; a card no chat started keeps its bot chats in the Boards view.
+// Another device's file only links that device's own bot chats, each to one card, and a card only to a chat
+// that is a row of its own; bot chats it does not link are grouped by card title.
+function grouping(all){
+  const M=()=>Object.create(null);
+  const byKey=M(),cards=M(),extra=M(),byFile=M(),inGroup=M(),kids=M(),kidOf=M(),under=M(),ctx=M(),gone=M(),tops=[];
+  all.forEach(r=>{byKey[r.dev+'|'+r.k]=r});
+  const str=x=>typeof x==='string'?x:'';
+  C.devices.forEach(d=>{const Lk=L.links[d];if(!obj(Lk)||!obj(Lk.cards))return;
+    (Array.isArray(Lk.gone)?Lk.gone:[]).forEach(k=>{gone[d+'|'+str(k)]=1});
+    Object.keys(Lk.cards).forEach(id=>{const c=Lk.cards[id];if(!obj(c))return;
+      const g={id,dev:d,t:str(c.t)||id,st:str(c.st),f:str(c.f),origin:str(c.origin),del:c.del===true,chats:[],l:0};
+      (Array.isArray(c.chats)?c.chats:[]).forEach(k=>{const key=d+'|'+str(k),r=byKey[key];if(r&&r.src==='kanban'&&!inGroup[key]){g.chats.push(r);inGroup[key]=g}});
+      cards[d+'|'+id]=g;if(g.f)byFile[d+'|'+g.f]=g;});});
+  const group=(id,o)=>extra[id]||(extra[id]=Object.assign({id:'',st:'',f:'',origin:'',chats:[],l:0},o));
+  all.forEach(r=>{const key=r.dev+'|'+r.k;if(inGroup[key])return;
+    let g=null;
+    // A bot chat whose card Hermes deleted, kept with --keep-deleted, gets a title row of its own.
+    if(r.src==='kanban'){const x=!!gone[key];g=group(r.dev+'|'+(x?1:0)+baseTitle(r.t),{dev:r.dev,t:baseTitle(r.t),kind:x?'gone':''})}
+    else if(r.src==='oneshot')g=group(r.dev+'\u0000oneshot',{dev:r.dev,t:'One-off bot runs',kind:'oneshot'});
+    if(g){g.chats.push(r);inGroup[key]=g}});
+  // A helper chat folds under the nearest chat above it that is a row (not under a bot chat, not in a loop).
+  all.forEach(r=>{const key=r.dev+'|'+r.k;if(r.src!=='subagent'||inGroup[key])return;
+    let p=r,top=null;const seen=new Set([key]);
+    while(p&&p.src==='subagent'&&typeof p.par==='string'){const pk=r.dev+'|'+p.par,q=byKey[pk];
+      if(!q||inGroup[pk])break;if(seen.has(pk)){top=null;break}seen.add(pk);top=q;p=q}
+    if(top){kidOf[key]=top;(kids[top.dev+'|'+top.k]=kids[top.dev+'|'+top.k]||[]).push(r)}});
+  Object.keys(cards).forEach(id=>{const g=cards[id],ok=!!(g.origin&&byKey[g.dev+'|'+g.origin]&&!inGroup[g.dev+'|'+g.origin]&&!kidOf[g.dev+'|'+g.origin]);
+    g.l=g.chats.reduce((m,r)=>Math.max(m,num(r.l)),0);
+    g.from=ok?byKey[g.dev+'|'+g.origin]:null;g.board=!ok;
+    if(ok)(under[g.dev+'|'+g.origin]=under[g.dev+'|'+g.origin]||[]).push(g);  // links.js order: oldest card first, as on the chat page
+    g.chats.forEach(r=>{ctx[r.dev+'|'+r.k]='card: '+g.t.slice(0,50)+(ok?' · from: '+String(g.from.t).slice(0,40):' · in Boards')})});
+  Object.keys(extra).forEach(id=>{const g=extra[id];g.chats.sort((a,b)=>num(a.l)-num(b.l));g.l=g.chats.reduce((m,r)=>Math.max(m,num(r.l)),0);if(g.kind!=='oneshot')tops.push(g);
+    g.chats.forEach(r=>{ctx[r.dev+'|'+r.k]=g.kind==='oneshot'?'one-off bot run':'card: '+g.t.slice(0,50)})});
+  Object.keys(kidOf).forEach(k=>{ctx[k]='helper chat of: '+String(kidOf[k].t).slice(0,40)});
+  return {byKey,inGroup,kids,kidOf,under,tops,ctx,byFile};
+}
+function roundsHTML(list,plain){const n=Object.create(null);return '<span class="rounds">'+list.map(r=>{const p=r.p||'bot';n[p]=(n[p]||0)+1;
+  return '<a href="'+base(r.dev)+'contents/'+encodeURIComponent(r.f)+'" title="'+esc(fmt(r.l)+' · '+plural(num(r.n),'message'))+'">'+(plain?esc(String(r.t).slice(0,60)):esc(p)+' '+n[p])+'</a>'}).join('')+'</span>'}
+function cardHTML(g){
+  const head=CARD_FILE.test(g.f)?'<a href="'+esc(cardHref(g.dev,g.f))+'">'+esc(g.t)+'</a>':esc(g.t);
+  const badge=g.st?'<span class="badge'+(Object.prototype.hasOwnProperty.call(NAMES,g.st)?' s-'+g.st:'')+'">'+esc(stName(g.st))+'</span>':'';
+  return '<div class="cg"><div class="cg-h">'+head+badge+(g.del?'<span class="badge">deleted in Hermes</span>':'')+' <span class="mut">'+(g.chats.length?plural(g.chats.length,'bot chat'):'no bot chats yet')+'</span></div>'+(g.chats.length?roundsHTML(g.chats):'')+'</div>';
+}
+// A fold keeps being open or closed by hand across redraws; otherwise a filter match inside it opens it.
+function foldBtn(rk,label,auto){const n=FK.push(rk)-1,open=rk in FOLD?FOLD[rk]:auto;
+  return {open,id:'fx-'+n,html:'<button type="button" class="fold" aria-expanded="'+open+'" aria-controls="fx-'+n+'" data-n="'+n+'">'+esc(label)+'</button>'}}
+function subRow(f,ncol,inner){return '<tr role="row" class="sub" id="'+f.id+'"'+(f.open?'':' hidden')+'><td role="cell" class="n"></td><td role="cell" colspan="'+(ncol-1)+'">'+inner+'</td></tr>'}
+// Board tiles: the card's bot chats and the chat that started it.
+function botCount(x){const g=G&&G.byFile[bdev+'|'+String(x.f)];if(!g)return '';
+  return (g.chats.length?' &middot; '+plural(g.chats.length,'bot chat'):'')+(g.from?' &middot; from chat: '+esc(String(g.from.t).slice(0,40)):'')}
+function chatList(all,selfMissing){
+  const q=$('q').value.trim().toLowerCase(),flat=$('flat').checked,has=t=>String(t).toLowerCase().includes(q);
+  const prof=all.some(r=>r.p&&r.p!=='default'),ncol=prof?6:5;
+  let items=[];
+  if(flat)items=all.map(r=>({r,cards:[],kids:[]}));
+  else{
+    all.forEach(r=>{const key=r.dev+'|'+r.k;if(!G.inGroup[key]&&!G.kidOf[key])items.push({r,cards:G.under[key]||[],kids:G.kids[key]||[]})});
+    G.tops.forEach(g=>items.push({g}));
+    items.sort((a,b)=>(b.r?num(b.r.l):b.g.l)-(a.r?num(a.r.l):a.g.l));
+  }
+  const list=items.filter(it=>{const d=it.r?it.r.dev:it.g.dev;if(dev!=='*'&&d!==dev)return false;if(!q)return true;
+    return it.r?has(it.r.t)||it.cards.some(g=>has(g.t)):has(it.g.t)});
+  if(!all.length)return selfMissing?'':'<p class="mut">No chats archived yet.</p>';
+  let fb=0,fk=0,fbd=0,one=0;
+  if(!flat)(dev==='*'?all:all.filter(r=>r.dev===dev)).forEach(r=>{const key=r.dev+'|'+r.k,g=G.inGroup[key];
+    if(G.kidOf[key])fk++;else if(r.src==='oneshot')one++;else if(g&&g.board)fbd++;else if(g&&g.from)fb++});
+  const hidden=one?' '+plural(one,'one-off bot run')+(one===1?' is':' are')+' hidden: tick Show every bot chat as its own row, or search, to see '+(one===1?'it':'them')+'.':'';
+  if(!list.length)return '<p class="mut">'+(q?'No chats match this filter.':'No chats to list.')+hidden+'</p>';
+  const folded=(fb?plural(fb,'bot chat'):'')+(fb&&fk?' and ':'')+(fk?plural(fk,'helper chat'):'');
+  let h='<p class="mut" role="status">'+(flat?'Every chat is listed as its own row.':plural(list.length,'row')+'.'
+    +(folded?' '+folded+(fb+fk===1?' is':' are')+' folded under the chat they came from.':'')
+    +(fbd?' '+plural(fbd,'bot chat')+' of cards no chat started '+(fbd===1?'is':'are')+' in the <a href="#boards">Boards tab</a>, on their card.':'')+hidden)+'</p>';
+  const cell=(l,v)=>'<td role="cell" class="n" data-l="'+l+'">'+v+'</td>';
+  h+='<table class="list" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">Last active</th><th role="columnheader">Title</th><th role="columnheader">Device</th>'+(prof?'<th role="columnheader">Profile</th>':'')+'<th role="columnheader">Source</th><th role="columnheader">Messages</th></tr></thead><tbody role="rowgroup">';
+  FK=[];
+  list.forEach(it=>{
+    if(it.r){
+      const r=it.r,par=flat&&r.par&&G.byKey[r.dev+'|'+r.par];
+      let b='';if(r.fb)b+='<span class="badge" title="Made from Hermes&#39;s own export, because this tool could not read the chat&#39;s normal export">basic view</span>';if(r.del)b+='<span class="badge">deleted in Hermes</span>';if(r.arch)b+='<span class="badge">archived in Hermes</span>';
+      if(par)b+='<span class="badge">continued from: '+esc(String(par.t).slice(0,40))+'</span>';
+      const nb=it.cards.reduce((s,g)=>s+g.chats.length,0),nk=it.kids.length;
+      let fold='',sub='';
+      if(it.cards.length||nk){
+        const lab=[];if(it.cards.length)lab.push(plural(it.cards.length,'card')+(nb?' · '+plural(nb,'bot chat'):''));if(nk)lab.push(plural(nk,'helper chat'));
+        const f=foldBtn('c'+r.dev+'|'+r.k,lab.join(' · '),!!q&&!has(r.t));fold=f.html;
+        sub=subRow(f,ncol,it.cards.filter(g=>!q||has(r.t)||has(g.t)).map(cardHTML).join('')+(nk?'<div class="cg"><div class="cg-h">Helper chats</div>'+roundsHTML(it.kids,true)+'</div>':''));
+      }
+      h+='<tr role="row">'+cell('Last active',fmt(r.l))+'<td role="cell" class="ttl"><a href="'+base(r.dev)+'contents/'+encodeURIComponent(r.f)+'">'+esc(r.t)+'</a>'+b+fold+'</td>'+cell('Device',esc(r.dev))+(prof?cell('Profile',esc(r.p)):'')+cell('Source',esc(r.src))+cell('Messages',esc(r.n))+'</tr>'+sub;
+    }else{
+      const g=it.g,profs=[...new Set(g.chats.map(c=>String(c.p)))].join(', '),msgs=g.chats.reduce((s,c)=>s+num(c.n),0);
+      const f=foldBtn('g'+g.dev+'|'+g.kind+'|'+g.t,plural(g.chats.length,'bot chat'),false);
+      h+='<tr role="row" class="cardrow">'+cell('Last active',fmt(g.l))+'<td role="cell" class="ttl">'+esc(g.t)+'<span class="badge">'+(g.kind==='gone'?'card deleted in Hermes':'Kanban card')+'</span>'+f.html+'</td>'+cell('Device',esc(g.dev))+(prof?cell('Profile',esc(profs)):'')+cell('Source','kanban')+cell('Messages',esc(msgs))+'</tr>'+subRow(f,ncol,'<div class="cg">'+roundsHTML(g.chats)+'</div>');
+    }
+  });
+  return h+'</tbody></table>';
+}
 function render(){
   const boards=view==='boards';
   views();
-  $('chips').hidden=boards;$('q-fld').hidden=boards;$('boards-ui').hidden=!boards;
-  const all=rows();if(!boards)chips(all);
+  $('chips').hidden=boards;$('q-fld').hidden=boards;$('boards-ui').hidden=!boards;$('grp-ui').hidden=boards;
+  const all=rows();G=grouping(all);if(!boards)chips(all);
   const missing=C.devices.filter(d=>!L.catalog[d]);
   const others=missing.filter(d=>d!==C.self);
   $('warn').textContent=others.length?('Not available (not synced yet, never archived, or damaged): '+others.join(', ')):'';
@@ -1194,31 +1377,18 @@ function render(){
   setHash();
   const selfMissing=missing.includes(C.self);
   let h=selfMissing?'<div class="err" role="alert"><p>The chat list of this device ('+esc(C.self)+') could not be loaded. Run <code>archive.py</code>, or ask Hermes to refresh the logbook. Then reload this page.</p></div>':'';
-  const q=$('q').value.trim().toLowerCase();
-  const list=all.filter(r=>(dev==='*'||r.dev===dev)&&(!q||String(r.t).toLowerCase().includes(q)));
-  const prof=all.some(r=>r.p&&r.p!=='default');
-  const byKey={};all.forEach(r=>{byKey[r.dev+'|'+r.k]=r});
-  if(!all.length){if(!selfMissing)h+='<p class="mut">No chats archived yet.</p>'}
-  else if(!list.length)h+='<p class="mut">No chats match this filter.</p>';
-  else{
-    const cell=(l,v)=>'<td role="cell" class="n" data-l="'+l+'">'+v+'</td>';
-    h+='<table class="list" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">Last active</th><th role="columnheader">Title</th><th role="columnheader">Device</th>'+(prof?'<th role="columnheader">Profile</th>':'')+'<th role="columnheader">Source</th><th role="columnheader">Messages</th></tr></thead><tbody role="rowgroup">';
-    list.forEach(r=>{
-      const par=r.par&&byKey[r.dev+'|'+r.par];
-      let b='';if(r.fb)b+='<span class="badge" title="Made from Hermes&#39;s own export, because this tool could not read the chat&#39;s normal export">basic view</span>';if(r.del)b+='<span class="badge">deleted in Hermes</span>';if(r.arch)b+='<span class="badge">archived in Hermes</span>';
-      if(par)b+='<span class="badge">continued from: '+esc(String(par.t).slice(0,40))+'</span>';
-      h+='<tr role="row">'+cell('Last active',fmt(r.l))+'<td role="cell" class="ttl"><a href="'+base(r.dev)+'contents/'+encodeURIComponent(r.f)+'">'+esc(r.t)+'</a>'+b+'</td>'+cell('Device',esc(r.dev))+(prof?cell('Profile',esc(r.p)):'')+cell('Source',esc(r.src))+cell('Messages',esc(r.n))+'</tr>';
-    });
-    h+='</tbody></table>';
-  }
-  $('out').innerHTML=h;
+  $('out').innerHTML=h+chatList(all,selfMissing);
+  $('out').querySelectorAll('button.fold').forEach(b=>{b.onclick=()=>{
+    const on=b.getAttribute('aria-expanded')!=='true',t=$(b.getAttribute('aria-controls'));
+    b.setAttribute('aria-expanded',String(on));if(t)t.hidden=!on;FOLD[FK[+b.getAttribute('data-n')]]=on;
+  }});
 }
 function boardsOf(d){const b=L.boards[d];return b?objs(b.boards).filter(x=>typeof x.slug==='string'):[]}
 function tileHTML(x){
   const when=x.c?fmt(x.c).slice(0,10):'';
   return '<li><a class="tile" href="'+esc(cardHref(bdev,x.f))+'"><span class="tt">'+esc(x.t)+'</span>'
     +(x.s?'<span class="sum">'+esc(x.s)+'</span>':'')
-    +'<span class="tm">'+(x.a?esc(x.a):'unassigned')+(when?' &middot; created '+esc(when):'')+'</span>'
+    +'<span class="tm">'+(x.a?esc(x.a):'unassigned')+(when?' &middot; created '+esc(when):'')+botCount(x)+'</span>'
     +(x.del?'<span class="badge">deleted in Hermes</span>':'')+'</a></li>';
 }
 function renderBoards(){
@@ -1283,19 +1453,20 @@ function doSearch(){
       const e=x.card;
       h+='<div class="res"><a href="'+esc(cardHref(x.d,e.f))+'">'+esc(e.t)+'</a> <span class="badge">card</span> <span class="badge">'+esc(x.d)+'</span> <span class="badge">'+esc(e.b)+' &middot; '+esc(stName(e.st))+'</span>'+(e.del?'<span class="badge">deleted in Hermes</span>':'')+' <span class="mut">'+fmt(e.c)+'</span><div class="snip">'+snip+'</div></div>';
     }else{
-      h+='<div class="res"><a href="'+base(x.d)+'contents/'+encodeURIComponent(x.meta.f)+'#turn-'+esc(x.turn)+'">'+esc(x.meta.t)+'</a> <span class="badge">'+esc(x.d)+'</span> <span class="mut">'+fmt(x.meta.l)+'</span><div class="snip">'+snip+'</div></div>';
+      h+='<div class="res"><a href="'+base(x.d)+'contents/'+encodeURIComponent(x.meta.f)+'#turn-'+esc(x.turn)+'">'+esc(x.meta.t)+'</a> <span class="badge">'+esc(x.d)+'</span>'+(G.ctx[x.d+'|'+x.meta.k]?' <span class="badge">'+esc(G.ctx[x.d+'|'+x.meta.k])+'</span>':'')+' <span class="mut">'+fmt(x.meta.l)+'</span><div class="snip">'+snip+'</div></div>';
     }
   });
   $('out').innerHTML=h;
 }
 $('q').oninput=render;
+$('flat').onchange=render;
 let t0;$('s').oninput=()=>{clearTimeout(t0);t0=setTimeout(render,250)};
 $('bd').onchange=()=>{bdev=$('bd').value;bslug='';render()};
 $('bb').onchange=()=>{bslug=$('bb').value;render()};
 $('ba').onchange=()=>{showArch=$('ba').checked;render()};
 addEventListener('hashchange',()=>{readHash();render()});
 readHash();
-load(['catalog'],render);
+load(['catalog','links'],render);
 """)
 
 

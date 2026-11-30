@@ -139,6 +139,23 @@ class MakeExample(unittest.TestCase):
                     self.assertTrue((folder / link["f"]).is_file(), link)
         self.assertEqual(statuses, set(K.STATUSES) | {K.ARCHIVED})
 
+    def test_bot_chats_are_linked_to_their_cards(self):
+        data = self.out / "Laptop" / "contents" / "data"
+        cards = R.parse_data_js((data / "links.js").read_text("utf-8"))["cards"]
+        chats = {c["k"]: c for c in R.parse_data_js((data / "catalog.js").read_text("utf-8"))["chats"]}
+        plan = "default/20260302_085500_5d2c7e"
+        chart, alerts = cards["weather-dashboard/t_5c1e01"], cards["weather-dashboard/t_5c1e04"]
+        self.assertEqual(len(chart["chats"]), 2, "one round by its run's metadata, one by its start time")
+        self.assertEqual({cards[f"weather-dashboard/t_5c1e0{i}"]["origin"] for i in (1, 2, 3)}, {plan},
+                         "the chart card and the two cards made from it")
+        self.assertEqual((alerts["origin"], alerts["by"], len(alerts["chats"])), ("", "dashboard", 1), "made on the board")
+        sources = {c["src"] for c in chats.values()}
+        self.assertTrue({"kanban", "subagent", "oneshot"} <= sources)
+        [helper] = [c for c in chats.values() if c["src"] == "subagent"]
+        self.assertEqual(chats[helper["par"]]["t"], "Draw a 7-day temperature chart")
+        desktop = R.parse_data_js((self.out / "Desktop" / "contents" / "data" / "links.js").read_text("utf-8"))
+        self.assertEqual(desktop["cards"]["weather-api/t_9d4b04"]["origin"], "default/20260310_103000_d13b58")
+
     def test_times_are_fixed_and_utc(self):
         card = R.page_data_from_html((self.out / "Laptop" / "contents" / "cards" / "weather-dashboard" /
                                       "t_5c1e01-build-the-7-day-forecast-chart.html").read_text("utf-8"))

@@ -1,15 +1,20 @@
 """Messages the docs quote word for word, and commands they tell the user to paste."""
 from __future__ import annotations
 
+import inspect
 import os
 import re
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import REPO
+from helpers import REPO, data_files, run_index_script
 
+import logbook_kanban as K
+import logbook_links as LN
+import logbook_render as R
 import setup_device as S
 
 SKILL = REPO / "skills" / "hermes-logbook"
@@ -66,6 +71,61 @@ class QuotedMessages(unittest.TestCase):
             for doc in (SKILL / "references" / "troubleshooting.md", SKILL / "SKILL.md"):
                 with self.subTest(message=message[:40], doc=doc.name):
                     self.assertIn(f"`{message}", words(doc))
+
+
+class BotChatWords(unittest.TestCase):
+    """The docs name the chat list's controls and the links log line as the code writes them."""
+
+    def test_links_log_line(self):
+        line = LN.NOT_UPDATED.format("TYPE")
+        self.assertIn(f"`{line}`", words(SKILL / "references" / "troubleshooting.md"))
+
+    def test_removed_bot_chats_log_line(self):
+        line = LN.REMOVED.format("N")
+        for doc in (SKILL / "references" / "troubleshooting.md", SKILL / "SKILL.md"):
+            with self.subTest(doc=doc.name):
+                self.assertIn(f"`{line}`", words(doc))
+
+    def test_runs_that_remove_nothing_are_named(self):
+        """Every doc that explains the removal names the board locations the code checks before it removes."""
+        census = inspect.getsource(K.census)
+        names = ("HERMES_KANBAN_HOME", "HERMES_KANBAN_DB", "_archived")
+        for name in names:
+            self.assertIn(name, census)
+        for doc in (REPO / "README.md", REPO / "CHANGELOG.md", SKILL / "SKILL.md",
+                    SKILL / "references" / "troubleshooting.md", SKILL / "references" / "privacy.md"):
+            with self.subTest(doc=doc.name):
+                text = words(doc)
+                for name in names:
+                    self.assertIn(name, text)
+
+    def test_list_controls(self):
+        index = R.render_index("Laptop", ["Laptop"])
+        sources = {"Show every bot chat as its own row": index, "Kanban card": index,
+                   "card deleted in Hermes": index, "Work started from this chat": R._PAGE_JS,
+                   "deleted in Hermes": R._CARD_JS}
+        for label, page in sources.items():
+            self.assertIn(label, page)
+            self.assertIn(label, words(REPO / "README.md"), label)
+        self.assertIn("Show every bot chat as its own row", words(SKILL / "SKILL.md"))
+        self.assertIn("Show every bot chat as its own row", words(SKILL / "references" / "troubleshooting.md"))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_fold_button_reads_as_in_the_readme(self):
+        def chat(key, src, **extra):
+            return dict({"k": key, "f": f"2026-01-01-{key.split('/')[1]}-x.html", "t": key, "l": 100, "n": 2,
+                         "src": src, "p": key.split("/")[0]}, **extra)
+        chats = [chat("default/plan", "desktop"), chat("default/helper", "subagent", par="default/plan")]
+        chats += [chat(f"coder/r{i}", "kanban") for i in range(4)]
+        cards = {"b/t_1": {"t": "One", "origin": "default/plan", "chats": ["coder/r0", "coder/r1"]},
+                 "b/t_2": {"t": "Two", "origin": "default/plan", "chats": ["coder/r2"]},
+                 "b/t_3": {"t": "Three", "origin": "default/plan", "chats": ["coder/r3"]}}
+        index = R.render_index("Laptop", ["Laptop"])
+        [shot] = run_index_script(index, data_files("Laptop", "Laptop", catalog=R.data_js("catalog", "Laptop", {
+            "chats": chats}), links=R.data_js("links", "Laptop", {"cards": cards})))
+        label = re.search(r'class="fold"[^>]*>([^<]*)</button>', shot["out"]).group(1)
+        self.assertIn('.fold::before{content:"\\25B8"', index, "the arrow before the button's words")
+        self.assertIn(f"`▸ {label}`", words(REPO / "README.md"))
 
 
 class PastedCommands(unittest.TestCase):
