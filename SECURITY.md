@@ -132,9 +132,10 @@ Without `--hermes-src` it looks for Hermes's source in `$HERMES_HOME/hermes-agen
 42 formats; 0 still show part of the secret after the logbook's check.
 ```
 
-Exit code 0 means nothing is visible, 1 means something is, and 2 means Hermes's redaction could
-not be loaded (`Could not load Hermes's redaction from ...`). If you get 2, run it again with the
-Python that runs Hermes.
+Exit code 0 means nothing is visible, 1 means something is, and 2 means the check could not
+run. For `Could not load Hermes's redaction from ...`, run it again with the Python that runs
+Hermes. For `Hermes's source folder was not found. Pass it with --hermes-src.`, add
+`--hermes-src` with the folder that holds Hermes's code.
 
 ### `tools/kanban_check.py`
 

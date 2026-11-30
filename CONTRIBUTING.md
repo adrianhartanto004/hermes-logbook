@@ -12,7 +12,7 @@ Include this instead:
 1. Your operating system, Python version and Hermes version (`hermes --version`).
 2. The output of `python setup_device.py --status`, after you replace any folder names that
    identify you. It shows the settings, the `Card redaction` line and the last log lines. Log
-   lines hold counts, chat keys, card keys and error types, never chat or card text.
+   lines hold counts, chat and card IDs and error types, never chat or card text.
 3. What you expected and what happened.
 4. If a page looks wrong, describe it, or rebuild the problem with made-up data (see below).
 
@@ -43,12 +43,14 @@ python -I -B -m unittest discover -s tests -t tests
 A good run ends with `OK`. Some tests are skipped where something they need is missing: the
 page-script tests need `node`, `RealHermesSchema` needs a Python that can import Hermes's code
 (the Python that runs Hermes), two need permission to create symbolic links (on Windows,
-Developer Mode), and two run only on a file system that ignores upper and lower case (Windows
-and macOS by default).
+Developer Mode), two run only on a file system that ignores upper and lower case (Windows
+and macOS by default), two run only on Windows, and two skip when run as root (one of them also
+on Windows).
 
 ## The three checks
 
-Run these before you open a pull request. Each one only reads and prints no key values.
+Run these before you open a pull request. None of them changes the repository or your Hermes
+data, and none prints key values.
 
 ```bash
 python tools/privacy_check.py --history
@@ -71,16 +73,17 @@ python tools/kanban_check.py
   that runs Hermes. It ends with `9 made-up keys, 0 with a visible piece; 0 problem(s).`
 
 [SECURITY.md](SECURITY.md#after-a-hermes-update) explains both Hermes checks and their exit codes.
-If you have Hermes installed, also run its skill scanner on `skills/hermes-logbook`: the verdict
-must stay `safe`.
+If you have Hermes installed, installing the skill from your fork with
+`hermes skills install <your GitHub name>/hermes-logbook/skills/hermes-logbook` runs Hermes's
+skill scanner on it: the verdict must stay `safe`.
 
 ## Rules for changes
 
 - Standard library only, and Python 3.9 compatible (the `python3` that comes with Apple's
   Command Line Tools is 3.9).
 - No network access in any script.
-- Only ever write inside `<logbook folder>/<device>/` and `<Hermes home>/hermes-logbook/`. Only
-  delete files this tool created.
+- Only ever write inside `<logbook folder>/<device>/` and `<Hermes home>/hermes-logbook/`, apart
+  from the background job setup creates and temporary files. Only delete files this tool created.
 - Never open Hermes's databases for writing, and never open `.env`, `auth.json` or `config.yaml`.
 - In Python, read environment variables with `os.environ.get(...)` only: Hermes's skill scanner
   treats other `os.environ` access as a possible leak.
@@ -100,7 +103,8 @@ skills/hermes-logbook/        the skill that gets installed
   SKILL.md                    instructions Hermes follows
   references/                 privacy and troubleshooting notes
   scripts/                    archive.py, setup_device.py, search.py and their helpers
-                              (logbook_common, logbook_kanban, logbook_render, logbook_ocr)
+                              (logbook_common, logbook_kanban, logbook_links,
+                              logbook_render, logbook_ocr, ocr_windows.ps1, ocr_macos.js)
 tests/                        unit and end-to-end tests (made-up chats and boards, fake Hermes)
 tools/fake_hermes_home.py     made-up Hermes home shared by the tests and make_example.py
 tools/make_example.py         builds a made-up logbook to look at (never commit its output)

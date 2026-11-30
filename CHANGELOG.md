@@ -44,7 +44,7 @@ The first version.
   names the profile, the file and the reason, the other profiles and the Kanban boards are still
   archived, and the run exits with code 3.
 - Odd values in a chat's row in `state.db` (dates as ISO text, a count as text, a title that is
-  not valid UTF-8 or is stored as a BLOB) are converted instead of stopping every run.
+  not valid UTF-8 or is stored as a BLOB) are converted, so one odd row never stops a run.
 - If a chat's export cannot be read (for example after an export format change), its page shows
   the plain text of Hermes's own HTML export of it (badge "basic view"), checked for keys like
   every page and without that export's markup or scripts; `search.py --read` prints that text.
@@ -52,7 +52,7 @@ The first version.
 - Every time on a page shows the UTC offset in force at that moment, so summer and winter dates
   each keep their own offset, and the chat list's "updated" time shows its offset too. Page file
   names use the chat's start date in UTC, so they stay the same when the time zone changes.
-- `INDEX.html` files every data file under the device folder it came from, never under the name
+- `INDEX.html` lists every data file under the device folder it came from, never under the name
   written inside it, so a renamed folder, a sync tool's conflict copy or a restored backup is
   listed as its own entry and never replaces another device's chats. A damaged or wrong-typed
   entry in another device's data is skipped, and the list, the search and the boards keep working.

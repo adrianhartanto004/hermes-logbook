@@ -199,11 +199,16 @@ Your archived pages were NOT deleted: <your home>/HermesLogbook/Laptop
 Delete that folder yourself if you no longer want them.
 ```
 
+To set this device up again later under the same name, add `--take-over` to setup. Without it,
+setup stops with `Another device already uses the name ...`, because the removed settings held
+this device's ID.
+
 ## Chats
 
 Open a device's `INDEX.html` in your browser to see the chats of every device in one list,
-newest first. The device buttons narrow the list to one device, Filter by title looks at titles,
-and Search inside all chats and cards looks in prompts, answers, screenshot text and cards. Kanban
+newest first. The device buttons narrow the list to one device, **Filter by title** looks at
+titles, and **Search inside all chats and cards** looks in prompts, answers, screenshot text and
+cards. Kanban
 bot chats are folded under the chat that started their card (see
 [Bot chats in the chat list](#bot-chats-in-the-chat-list)).
 
@@ -228,13 +233,13 @@ The logbook archives Hermes's Kanban boards as well as your chats. This is on by
 - It is read-only. The logbook opens each board's database read-only, reads it in one read
   transaction, never writes to it and never copies the database file. To change a card, open
   Hermes on the device the board belongs to.
-- In `INDEX.html`, click Boards, then pick a device and a board from the Device and Board lists.
+- In `INDEX.html`, click **Boards**, then pick a device and a board from the **Device** and **Board** lists.
   The board shows one column per status in Hermes's order: Triage, Todo, Scheduled, Ready,
-  Running, Blocked, Review and Done. Empty columns fold into narrow strips. Tick Show archived
+  Running, Blocked, Review and Done. Empty columns fold into narrow strips. Tick **Show archived**
   to add an Archived column. Each card shows its title, a one-line summary, the assignee and
   the date it was created, how many bot chats it has and the chat it came from; click it to open
   the card's page.
-- The search box, Search inside all chats and cards, also finds words in card titles, bodies and
+- The search box, **Search inside all chats and cards**, also finds words in card titles, bodies and
   comments.
 - When you delete a card in Hermes, its page goes away on the next run (one run later if the
   logbook's state file was lost), and so do its bot chats (see below), unless you set up with
@@ -256,44 +261,36 @@ inside the chat that started its card:
   the Boards view.
 - Hermes keeps the bot chats of a card you delete. Unless you set up with `--keep-deleted`, the
   logbook removes them like the card, the same way as a chat deleted in Hermes: no row, no page,
-  no screenshot copies and nothing in search. A bot chat counts as one of a deleted card when the
-  card it was linked to is gone from its board, or, for an older chat the logbook never linked,
-  when it is linked to no card and no card with its title (without ` #2` or a final `…`) was made
-  at or before the chat started. That title check only covers chats that started between the
-  first and the newest run that names its chat; older and newer ones keep their row. It also
-  keeps a chat that continues a linked chat (Hermes starts one when it compacts a long bot chat),
-  a chat that started while a run of its bot was open (a run that crashed, was stopped or still
-  runs names no chat), and a chat whose title names a card on a board (`Kanban task t_...`). Cards
-  on boards you archived in Hermes (`kanban/boards/_archived/`) still count. A removed bot chat
-  stays removed until Hermes forgets the chat.
-- Nothing is removed in a run that cannot be sure: a board (archived ones too), its runs or its
-  subscriptions could not be read, no run names the chat it worked in (an older Hermes, or a board
-  Hermes no longer uses), `HERMES_KANBAN_HOME` or `HERMES_KANBAN_DB` is set, in the environment the
-  logbook runs in, to boards outside the Hermes home, Kanban is off, or `state.json` could not be
-  read. Those bot chats then keep their title row. A scheduled run does not see those two settings
-  when they are set only in Hermes's own `.env` file or in your shell; keep your boards in the
-  Hermes home, or set up with `--keep-deleted`.
+  no screenshot copies and nothing in search. A removed bot chat stays removed until Hermes
+  forgets the chat.
+- It removes a bot chat only when it is sure the chat belonged to a deleted card, and keeps it
+  when in doubt: for example when a board could not be read, when `HERMES_KANBAN_HOME` or
+  `HERMES_KANBAN_DB` points to boards outside the Hermes home, or when Kanban is off. Cards on
+  boards you archived in Hermes (`kanban/boards/_archived/`) count as still there. Keep your
+  boards in the Hermes home. The `Kanban card` row in
+  [troubleshooting.md](skills/hermes-logbook/references/troubleshooting.md) lists every case.
 - With `--keep-deleted` they stay: on the kept card's page and its box in the chat that started
   it, both marked `deleted in Hermes`, or, for an older chat, as a title row marked
   `card deleted in Hermes`.
 - Any other bot chat the logbook cannot match to a card gets one row per card title, marked
   `Kanban card`.
 - One-off bot runs (single questions, not from a chat or a card) are not listed. The line above
-  the list says how many are hidden; Show every bot chat as its own row lists them, and search
+  the list says how many are hidden; **Show every bot chat as its own row** lists them, and search
   finds them, marked `one-off bot run`.
-- Filter by title also finds card titles inside a row, and opens that row. Tick Show every bot
-  chat as its own row for the plain list.
+- Typing in **Filter by title** also finds card titles inside a row, and opens that row. Tick
+  **Show every bot chat as its own row** for the plain list.
 - The pages say the same: a chat page has a folded `Work started from this chat` section, a card
   page says which chat or card it was made from and links its bot chats, and a bot chat page names
   its card and the chat that started it. A search result shows a badge with the same context.
-- Pointing at a round's link shows when it started on a page; the chat list also shows its last
-  activity and message count, which pages leave out so they are not rewritten on every run.
+- On a chat or card page, point at a round's link to see when it started. The chat list also
+  shows each chat's last activity and message count; pages leave those out so they are not
+  rewritten on every run.
 
 The logbook finds these links in Hermes's own records: the chat a run's record names (or else the
 run of that bot that started up to 5 minutes before the chat), the chat Hermes reports back to
 when a card is done (or else the first chat that names the card's ID within 10 minutes of its
-creation), and the card a card was made from. A device with an older logbook, or with
-`--no-kanban`, lists its bot chats by card title.
+creation), and the card a card was made from. A device with `--no-kanban` lists its bot chats
+by card title.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/card-page-dark.png">
@@ -387,7 +384,7 @@ These steps share the folder between a laptop and a desktop.
     run appears in this device's list after its next run, within 30 minutes, or right away after
     `python archive.py`.
 
-For a third device, do steps 4 to 10 between it and one of the others, and share the folder
+For a third device, do steps 2 to 10 between it and one of the others, and share the folder
 with it.
 
 Optional: on each device, click the shared folder in Syncthing, choose Edit, and add `.tmp-*`
@@ -425,7 +422,7 @@ where it is), or ask Hermes to run them. On macOS and Linux, type `python3` inst
 | List the newest chats and cards | `python search.py --list` |
 | Read one chat or card as plain text | `python search.py --read "<page path>"` (add `--with-work` for tool calls and results) |
 | Stop and remove (keeps your pages) | `python setup_device.py --remove` |
-| Try it on made-up data | `python tools/make_example.py ../example-logbook` |
+| Try it on made-up data (in a clone of this repository) | `python tools/make_example.py ../example-logbook` |
 
 Options for `setup_device.py`:
 
@@ -438,6 +435,9 @@ Options for `setup_device.py`:
 - `--interval MINUTES`: minutes between runs, from 5 to 1440 (30 by default). Setup refuses
   other values.
 - `--no-schedule`: add no background job. You refresh by hand with `python archive.py`.
+- `--take-over`: use a device name another device used before, for example after `--remove`,
+  after reinstalling, or on a new computer. If the old device may still run the logbook, let its
+  current run finish first.
 
 Running setup again keeps the device name, folder and options unless you give new ones. Changing
 the screenshot, text or system prompt options rebuilds every chat page on the next run.
@@ -642,7 +642,8 @@ byte-for-byte unchanged.
 
 ### Can I use Obsidian?
 
-The logbook makes HTML pages that open in any browser. That is the only format it writes.
+Not directly. The logbook makes HTML pages that open in any browser. That is the only format it
+writes.
 
 ## Tested on
 
