@@ -652,8 +652,7 @@ writes.
 - Ubuntu 26.04 on WSL 2 with Python 3.14.4 and Hermes v0.23.1
 
 The automated tests use made-up chats and boards only. GitHub Actions runs them and the privacy
-check on Ubuntu, Windows and macOS with Python 3.14, and on Ubuntu with Python 3.9, the oldest
-version the logbook supports.
+check on macOS, Ubuntu and Windows with Python 3.14.
 
 ## Requirements
 

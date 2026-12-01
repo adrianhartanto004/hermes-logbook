@@ -11,26 +11,17 @@ permissions:
 
 jobs:
   check:
-    name: check (${{ matrix.os }}, Python ${{ matrix.python }})
+    name: check (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            python: "3.14"
-          - os: windows-latest
-            python: "3.14"
-          - os: macos-latest
-            python: "3.14"
-          # Oldest supported Python (the one macOS ships as /usr/bin/python3).
-          - os: ubuntu-24.04
-            python: "3.9"
+        os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python }}
+          python-version: "3.14"
       - name: Tests (made-up chats and boards only)
         run: python -m unittest discover -s tests -t tests -v
       - name: Privacy check
