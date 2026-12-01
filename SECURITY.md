@@ -25,9 +25,8 @@ real chats, cards, pages or logs.
 A screenshot copy is deleted only when the logbook's state file, or the
 `contents/media/.hermes-logbook-media.json` it keeps next to the copies, shows that the logbook
 made it, and no kept chat uses it. A run that cannot read its state file deletes no chat or card
-page and no copy, except files of the pre-release version it has replaced. A damaged chat entry
-in the state file has the same effect for chat pages and copies, and a damaged card or board
-entry for card pages. A state entry whose page name is not one the logbook makes counts as
+page and no copy. A damaged chat entry in the state file has the same effect for chat pages and
+copies, and a damaged card or board entry for card pages. A state entry whose page name is not one the logbook makes counts as
 damaged, so it never names a file outside the device folder. A run never writes
 into a device folder whose `.hermes-logbook.json` names another device. When that file is damaged,
 or missing from a folder that holds files, the run writes it again only if this device's own state

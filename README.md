@@ -103,8 +103,8 @@ Hermes asks you for two things:
    refuses your home folder, a drive root, anything inside Hermes's own folder, a folder that
    holds your home folder or Hermes's folder (such as `C:\Users`), a folder inside a device
    folder (such as `~/HermesLogbook/Desktop`), a file, and a folder you cannot write to. If the
-   folder's drive is not there, setup stops with
-   `archive folder not found`. On macOS, avoid Desktop, Documents and Downloads, because macOS
+   folder's drive is not there, setup stops with `Setup changed nothing: the archive folder ...
+   was not found`. On macOS, avoid Desktop, Documents and Downloads, because macOS
    can block background jobs there.
 
 You can also run setup yourself. On Windows, in PowerShell:
@@ -465,7 +465,7 @@ A search prints the matches with the newest first (shortened here):
 
 2026-03-02 09:00  [Laptop]  card · Weather dashboard · done  Build the 7-day forecast chart
     page: <logbook folder>/Laptop/contents/cards/weather-dashboard/t_5c1e01-build-the-7-day-forecast-chart.html
-    summary: Show the next seven days as a chart on the dashboard's main page. high and low temperature; chance of rain as bars; a tooltip with the exact values
+    summary: Show the next seven days as a chart on the dashboard's main page. High and low temperature; Chance of rain as bars; A tooltip with the exact values
     match: ...
 ```
 

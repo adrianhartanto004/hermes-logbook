@@ -399,7 +399,7 @@ def sections(links: dict, chats: list, starts: dict) -> tuple:
     def rounds(keys):
         lab = _labels(keys, by_key)
         return [{"label": lab[k], "f": by_key[k].get("f"),
-                 "ts": R._ts(starts.get(k) if starts.get(k) is not None else by_key[k].get("l"))} for k in keys]
+                 "ts": R.local_time(starts.get(k) if starts.get(k) is not None else by_key[k].get("l"))} for k in keys]
 
     chat_sec, card_sec = {}, {}
     under = {}

@@ -1011,7 +1011,8 @@ class Setup(unittest.TestCase):
                                                   "denied). Choose a folder this user may write to with "
                                                   "--archive-folder.")
                 else:
-                    self.assertEqual(out.strip(), f"archive folder not found: {resolved} (is the drive connected?)")
+                    self.assertEqual(out.strip(), S.folder_not_found_message(resolved))
+                    self.assertTrue(out.startswith("Setup changed nothing: the archive folder "))
                 self.assertEqual(self.settings_path().read_bytes(), before, "settings.json is left as it is")
 
     def test_lost_keep_deleted_choice_with_a_kept_card(self):

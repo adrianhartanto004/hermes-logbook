@@ -8,11 +8,11 @@
 What setup does, and nothing more:
   1. writes the settings file <Hermes home>/hermes-logbook/settings.json
   2. creates this device's folder inside the archive folder
-  3. adds a schedule that runs archive.py every 30 minutes (Task Scheduler on
-     Windows, a LaunchAgent on macOS, a systemd user timer on Linux) and starts
-     the first run in the background. The schedule's name is the same for every
-     Hermes home of this user, so setup and --remove only replace or remove a
-     schedule whose command line names this Hermes home.
+  3. adds a schedule that runs archive.py every 30 minutes by default (Task
+     Scheduler on Windows, a LaunchAgent on macOS, a systemd user timer on Linux)
+     and starts the first run in the background. The schedule's name is the same
+     for every Hermes home of this user, so setup and --remove only replace or
+     remove a schedule whose command line names this Hermes home.
 
 Nothing here is sent anywhere, and no Hermes settings or credentials are read or changed.
 """
@@ -182,7 +182,7 @@ def windows_task_xml(cmd: list, minutes: int, start: str) -> str:
     args = " ".join(f'"{a}"' for a in cmd[1:])
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>hermes-logbook: read-only copies of Hermes chats</Description></RegistrationInfo>
+  <RegistrationInfo><Description>hermes-logbook: read-only copies of Hermes chats and Kanban cards</Description></RegistrationInfo>
   <Triggers>
     <TimeTrigger>
       <Repetition><Interval>PT{minutes}M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
@@ -256,7 +256,7 @@ def systemd_units(cmd: list, minutes: int) -> tuple:
     """(service text, timer text) for a systemd user timer."""
     def q(a: str) -> str:  # systemd expands % specifiers and $VARIABLES even inside quotes
         return '"' + a.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
-    service = ("[Unit]\nDescription=hermes-logbook: read-only copies of Hermes chats\n\n"
+    service = ("[Unit]\nDescription=hermes-logbook: read-only copies of Hermes chats and Kanban cards\n\n"
                f"[Service]\nType=oneshot\nExecStart={' '.join(q(a) for a in cmd)}\nNice=10\nIOSchedulingClass=idle\n")
     timer = (f"[Unit]\nDescription=Run hermes-logbook every {minutes} minutes\n\n"
              f"[Timer]\nOnBootSec=5min\nOnUnitActiveSec={minutes}min\n\n[Install]\nWantedBy=timers.target\n")
@@ -604,6 +604,11 @@ def last_folder_message(lacking: list, last, state_path, verb: str) -> str:
             f"{last} (named in {state_path}).")
 
 
+def folder_not_found_message(folder) -> str:
+    return (f"Setup changed nothing: the archive folder {folder} was not found (is the drive connected?). "
+            "Connect the drive, or choose another folder with --archive-folder.")
+
+
 def missing_message(lacking: list, flags: list) -> str:
     return (f"Setup changed nothing: no {' and no '.join(lacking)} was given or could be read from the settings "
             f"file. Run setup again with {' and '.join(flags)}, for example:")
@@ -634,7 +639,7 @@ def do_setup(a, root: Path, app: Path) -> int:
         say(last_folder_message(lacking, last, app / "state.json", "offers"))
     unanswered = []
     if not name:
-        name = ask("Name for this device (for example PC, Macbook, Laptop)", last.name if last else "")
+        name = ask("Name for this device (for example Laptop, Desktop, Work laptop)", last.name if last else "")
         if name is None:
             unanswered.append("device name")
             name = last.name if last else ""
@@ -736,7 +741,7 @@ def do_setup(a, root: Path, app: Path) -> int:
     try:
         folder_path.mkdir(parents=True, exist_ok=True)  # only now: a refused setup writes nothing
     except FileNotFoundError:  # on Windows also a drive letter that is not there
-        say(f"archive folder not found: {folder_path} (is the drive connected?)")
+        say(folder_not_found_message(folder_path))
         return 2
     except OSError as e:
         say(f"Could not create the archive folder {folder_path} ({e.strerror or type(e).__name__}). Choose a "
@@ -868,7 +873,7 @@ def main(argv=None) -> int:
     kanban = ap.add_mutually_exclusive_group()
     options = [
         ap.add_argument("--device-name", type=not_blank("--device-name"),
-                        help="short name for this device, e.g. PC or Macbook"),
+                        help="short name for this device, e.g. Laptop, Desktop or Work laptop"),
         ap.add_argument("--archive-folder", type=not_blank("--archive-folder"),
                         help="folder shared between your devices"),
         ap.add_argument("--interval", type=minutes, help="minutes between runs, 5 to 1440 (default 30)"),

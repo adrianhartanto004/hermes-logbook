@@ -5,7 +5,8 @@ Safety rules this package follows (see SECURITY.md):
 - Reads Hermes's chat databases read-only and calls `hermes sessions export --redact`.
 - Reads Kanban board databases read-only (never copies them) and masks card text before writing it.
 - Never opens credential or settings files of Hermes (.env, auth.json, config.yaml).
-- Writes only inside the chosen archive folder and its own folder <Hermes home>/hermes-logbook/.
+- Writes only inside the chosen archive folder and its own folder <Hermes home>/hermes-logbook/,
+  apart from the background job setup creates and temporary files.
 - Deletes only pages and screenshot copies it created itself, and never writes or deletes
   through a symbolic link or junction in its own device folder.
 - Copies attached screenshots only when they are real image files stored inside
@@ -63,7 +64,7 @@ _DEVICE_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 _.-]{0,38}[A-Za-z0-9])?")
 _LOGBOOK_NAMES = {"contents", "data", "media"}
 # Windows opens these devices also with an extension ("NUL.txt") or spaces before it ("COM1 .x"). Its superscript
 # forms (COM¹, LPT³) cannot pass _DEVICE_RE, which allows ASCII only.
-_WINDOWS_DEVICES = {"con", "prn", "aux", "nul"} | {f"{p}{i}" for p in ("com", "lpt") for i in range(10)}
+WINDOWS_DEVICES = {"con", "prn", "aux", "nul"} | {f"{p}{i}" for p in ("com", "lpt") for i in range(10)}
 # A device folder's own file, naming the device that writes into the folder.
 MARKER = ".hermes-logbook.json"
 
@@ -267,10 +268,10 @@ def save_settings(path: Path, settings: dict) -> None:
 def validate_device_name(name: str) -> str:
     name = (name or "").strip()
     if (not _DEVICE_RE.fullmatch(name) or name.lower() in _LOGBOOK_NAMES
-            or name.split(".", 1)[0].rstrip(" ").lower() in _WINDOWS_DEVICES):
+            or name.split(".", 1)[0].rstrip(" ").lower() in WINDOWS_DEVICES):
         raise ValueError(
             "Device name must be 1-40 characters: letters, numbers, spaces, '-', '_' or '.', "
-            "starting and ending with a letter or number (for example: PC, Macbook, Work laptop).")
+            "starting and ending with a letter or number (for example: Laptop, Desktop, Work laptop).")
     return name
 
 
@@ -606,7 +607,7 @@ def find_hermes(root: Path, configured=None) -> list:
 
 # Defense in depth: Hermes's own --redact already cleans chat messages. These patterns run
 # again over everything the archive writes (titles, system prompt if enabled, screenshot text).
-_SECRET_PATTERNS = [
+SECRET_PATTERNS = [
     re.compile(r"(?<![A-Za-z0-9])sk-(?:ant-|proj-|or-)?[A-Za-z0-9_-]{20,}"),
     re.compile(r"(?<![A-Za-z0-9])(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"),
     re.compile(r"(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{20,}"),
@@ -620,7 +621,7 @@ _SECRET_PATTERNS = [
     re.compile(r"(?<![A-Za-z0-9])SG\.[A-Za-z0-9_-]{3,}(?:\.\.\.[A-Za-z0-9_-]{4})?\.[A-Za-z0-9_-]{16,}"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"),
 ]
-_BEARER = re.compile(r"(?i)(\bbearer\s+)[A-Za-z0-9._~+/-]{20,}=*")
+BEARER = re.compile(r"(?i)(\bbearer\s+)[A-Za-z0-9._~+/-]{20,}=*")
 # No word boundary: names such as db_password or dbPassword count too. Hermes skips lowercase names
 # when the same text contains a web link.
 _KEY_VALUE = re.compile(
@@ -652,12 +653,12 @@ def _shortened(m) -> str:
 def mask_secrets(text: str) -> str:
     if not text or not isinstance(text, str):
         return text
-    for pat in _SECRET_PATTERNS:
+    for pat in SECRET_PATTERNS:
         text = pat.sub(REDACTED, text)
     if "..." in text:
         text = _SHORT_AFTER_NAME.sub(lambda m: m.group(1) + REDACTED, text)
         text = _SHORT.sub(_shortened, text)
-    text = _BEARER.sub(lambda m: m.group(1) + REDACTED, text)
+    text = BEARER.sub(lambda m: m.group(1) + REDACTED, text)
     return _KEY_VALUE.sub(lambda m: m.group(1) + m.group(2) + m.group(3) + REDACTED, text)
 
 

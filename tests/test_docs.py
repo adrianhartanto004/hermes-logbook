@@ -66,11 +66,16 @@ class QuotedMessages(unittest.TestCase):
         cases = [home, home_denied, inside, folder_denied,
                  S.missing_message(["device name", "archive folder"], ["--device-name", "--archive-folder"]),
                  S.last_folder_message(["device name", "archive folder"], "...", ".../state.json", "takes"),
-                 S.last_folder_message(["device name", "archive folder"], "...", ".../state.json", "offers")]
+                 S.last_folder_message(["device name", "archive folder"], "...", ".../state.json", "offers"),
+                 S.folder_not_found_message("...")]
         for message in cases:
             for doc in (SKILL / "references" / "troubleshooting.md", SKILL / "SKILL.md"):
                 with self.subTest(message=message[:40], doc=doc.name):
                     self.assertIn(f"`{message}", words(doc))
+
+    def test_readme_quotes_the_missing_drive_refusal(self):
+        start = S.folder_not_found_message("...").split(" (")[0]
+        self.assertIn(f"`{start}`", words(REPO / "README.md"))
 
 
 class BotChatWords(unittest.TestCase):

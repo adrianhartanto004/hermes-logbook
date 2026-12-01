@@ -2,7 +2,7 @@
 """Search or read the logbook of all your devices (plain text, for people and agents).
 
     python search.py "logbook file names"             # chats and Kanban cards containing all the words
-    python search.py "syncthing" --device Macbook     # only one device
+    python search.py "syncthing" --device Laptop      # only one device
     python search.py "deploy" --kind cards            # only Kanban cards (or --kind chats)
     python search.py --list --limit 20                # newest chats and cards on every device
     python search.py --read <page path or file name>  # one chat or card as plain text
@@ -58,7 +58,7 @@ def archive_root(a) -> Path:
         why = str(e)
     else:
         return Path(s["archive_root"]).expanduser()
-    print(why, file=sys.stderr)
+    say(why, err=True)
     raise SystemExit(2)  # as archive.py: not set up
 
 
@@ -292,8 +292,7 @@ def read_card(data: dict) -> None:
     say(CARD_BANNER)
     say(f"Title: {data.get('title')}\nBoard: {data.get('board')}   Device: {data.get('device')}   "
         f"Card ID: {data.get('id')}\nStatus: {data.get('status')}   Assignee: {data.get('assignee') or 'nobody'}\n"
-        f"Created: {data.get('created') or 'unknown'}   Completed: {data.get('completed') or 'not completed'}"
-        + (f"   ({data['tz']})" if data.get("tz") else ""))  # pages made before each time carried its offset
+        f"Created: {data.get('created') or 'unknown'}   Completed: {data.get('completed') or 'not completed'}")
     for label, key in (("Parents", "parents"), ("Children", "children")):
         if data.get(key):
             say(f"{label}: " + ", ".join(f"{c.get('t')} ({c.get('id')})" for c in data[key]))

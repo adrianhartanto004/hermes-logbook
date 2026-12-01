@@ -221,12 +221,6 @@ class ReadPages(SearchCase):
         self.assertEqual(self.search("--read", "private-notes.html")[0], refused)
         self.assertEqual(self.search("--read", self.page().name)[0], 0, "only the page inside the archive counts")
 
-    def test_page_made_before_each_time_carried_its_offset(self):
-        name = self.write_page('{"kind":"card","title":"t","created":"2026-01-01 13:00:00","tz":"UTC+0100",'
-                               '"comments":[]}')
-        self.assertIn("Created: 2026-01-01 13:00:00   Completed: not completed   (UTC+0100)",
-                      self.search("--read", name)[1])
-
 
 class Arguments(SearchCase):
     def test_blank_words_are_refused(self):

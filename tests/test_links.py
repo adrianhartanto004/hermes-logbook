@@ -846,7 +846,7 @@ class Pages(LinkCase):
                          "links.js in the same order, which INDEX.html keeps")
         self.assertEqual([(r["label"], r["f"]) for r in origin["cards"][0]["rounds"]],
                          [("coder 1", f[f"coder/{BOT1}"]), ("coder 2", f[f"coder/{BOT2}"])])
-        self.assertEqual(origin["cards"][0]["rounds"][0]["ts"], R._ts(T0 + 100), "start time, not message count")
+        self.assertEqual(origin["cards"][0]["rounds"][0]["ts"], R.local_time(T0 + 100), "start time, not message count")
         self.assertEqual(origin["helpers"], [{"t": "Look up chart libraries", "f": f[f"default/{HELPER}"]}])
         self.assertEqual(self.section(self.chat_page(f"coder/{BOT2}")),
                          {"bot": {"label": "coder 2", "card": {"t": "Build the chart", "f": card_f[CARD]},

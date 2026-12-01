@@ -49,7 +49,7 @@ NOTICE_KINDS = {"model_switch", "async_delegation_complete", "process_complete",
 SEARCH_CAPS = {"prompt": 4000, "final": 12000, "ocr": 4000, "chat": 150000}
 
 
-def _ts(t) -> str:
+def local_time(t) -> str:
     """Local time with the UTC offset in force at that moment, so a summer time keeps its summer offset."""
     try:
         when = dt.datetime.fromtimestamp(float(t), dt.timezone.utc).astimezone()
@@ -368,14 +368,14 @@ def _user_block(m: dict, media: dict) -> dict:
     text = clean_user_text(m.get("content"))[0]
     images = []
     for a in attachments(m):
-        info = media.get(a["key"]) or {} if a["key"] else {}
+        info = (media.get(a["key"]) or {}) if a["key"] else {}
         images.append({"src": info.get("src") or "", "text": info.get("text") or "",
                        "w": info.get("w") or 0, "h": info.get("h") or 0})
-    return {"text": text, "images": images, "ts": _ts(m.get("timestamp"))}
+    return {"text": text, "images": images, "ts": local_time(m.get("timestamp"))}
 
 
 def _items(m: dict) -> list:
-    role, ts = m.get("role"), _ts(m.get("timestamp"))
+    role, ts = m.get("role"), local_time(m.get("timestamp"))
     if m.get("display_kind") in NOTICE_KINDS:
         return [{"k": "notice", "text": notice_text(m), "detail": content_text(m.get("content")), "ts": ts}]
     if role == "assistant":
@@ -434,14 +434,14 @@ def build_page_data(session: dict, *, device: str, profile: str, media: dict | N
         final, failed = None, None
         if fi is not None:
             f = rows[fi]
-            final = {"text": assistant_text(f), "ts": _ts(f.get("timestamp")), "reason": _reasoning(f)}
+            final = {"text": assistant_text(f), "ts": local_time(f.get("timestamp")), "reason": _reasoning(f)}
             before, after = rows[:fi], rows[fi + 1:]
         else:
             before, after = rows, []
             if rows and rows[-1].get("display_kind") == "failed_turn":
                 f = rows[-1]
                 failed = {"text": notice_text(f), "detail": content_text(f.get("content")),
-                          "ts": _ts(f.get("timestamp"))}
+                          "ts": local_time(f.get("timestamp"))}
                 before = rows[:-1]
         start = t["start"]
         turn = {"user": None, "notice": None, "segs": _segments(before, media), "final": final, "failed": failed,
@@ -450,7 +450,7 @@ def build_page_data(session: dict, *, device: str, profile: str, media: dict | N
             turn["user"] = _user_block(start, media)
         elif t["kind"] == "notice":
             turn["notice"] = {"text": notice_text(start), "detail": content_text(start.get("content")),
-                              "ts": _ts(start.get("timestamp"))}
+                              "ts": local_time(start.get("timestamp"))}
         t0 = (start or (rows[0] if rows else {})).get("timestamp")
         t1 = (rows[fi] if fi is not None else (rows[-1] if rows else start or {})).get("timestamp")
         turn["dur"] = _dur(t0, t1)
@@ -463,8 +463,8 @@ def build_page_data(session: dict, *, device: str, profile: str, media: dict | N
         "id": str(session.get("id") or ""),
         "source": str(session.get("source") or ""),
         "model": str(session.get("model") or ""),
-        "started": _ts(session.get("started_at")),
-        "last": _ts(session.get("last_activity_at") or session.get("ended_at")),
+        "started": local_time(session.get("started_at")),
+        "last": local_time(session.get("last_activity_at") or session.get("ended_at")),
         "system": str(session.get("system_prompt") or "") if include_system_prompt else "",
         "turns": turns,
         "generator": VERSION,
@@ -541,8 +541,8 @@ def basic_view_data(foreign_html: str, session: dict, *, device: str, profile: s
     data = {
         "title": str(session.get("title") or "(untitled)"), "device": device, "profile": profile,
         "id": str(session.get("id") or ""), "source": str(session.get("source") or ""), "model": "",
-        "started": _ts(session.get("started_at")),
-        "last": _ts(session.get("last_activity_at") or session.get("ended_at")),
+        "started": local_time(session.get("started_at")),
+        "last": local_time(session.get("last_activity_at") or session.get("ended_at")),
         "system": "", "turns": [], "basic": re.sub(r"\n{3,}", "\n\n", text).strip("\n"), "generator": VERSION,
     }
     return mask_tree(_without_inline_data(data))
@@ -1425,7 +1425,7 @@ function hl(text,words){
   const re=new RegExp('('+words.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi');
   return text.split(re).map((p,i)=>i%2?'<mark>'+esc(p)+'</mark>':esc(p)).join('');
 }
-function snippet(txt,at){const a=Math.max(0,at-90);return (a?'…':'')+txt.slice(a,a+260).replace(/\s+/g,' ')+'…'}
+function snippet(txt,at){const a=Math.max(0,at-90);return (a?'…':'')+txt.slice(a,a+260).replace(/\s+/g,' ')+(a+260<txt.length?'…':'')}
 function doSearch(){
   if(loads.search!=='done'||loads.cardsearch!=='done'){$('out').innerHTML='<p class="mut">Loading search data&hellip;</p>';load(['search','cardsearch'],render);return}
   const words=$('s').value.trim().toLowerCase().split(/\s+/).filter(Boolean);

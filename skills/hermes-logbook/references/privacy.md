@@ -93,7 +93,7 @@ visible in the picture, because the second check only covers the text read from 
   folder `hermes-logbook` inside the Hermes home folder (settings, state, log). It only deletes
   pages and screenshot copies it created itself, never other files in its folders (your own
   pictures, a sync tool's conflict copies), and no page or copy in a run that could not read
-  its state file, except files of the pre-release version it has replaced.
+  its state file.
 - It never writes or deletes through a symbolic link or junction: if its device folder or a
   folder it writes into there is a link, the run stops and says which one. A run never creates
   the logbook folder, and does not fill its device folder again once that folder held pages and

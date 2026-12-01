@@ -184,8 +184,8 @@ def laptop(h: FakeHermes) -> None:
     b = h.board("weather-dashboard", name="Weather dashboard")
     b.card("t_5c1e01", "Build the 7-day forecast chart", status="done", t=at(2, 9), assignee="coder",
            completed=at(6, 17), created_by="default",
-           body="Show the next seven days as a chart on the dashboard's main page.\n\n- high and low temperature\n"
-                "- chance of rain as bars\n- a tooltip with the exact values",
+           body="Show the next seven days as a chart on the dashboard's main page.\n\n- High and low temperature\n"
+                "- Chance of rain as bars\n- A tooltip with the exact values",
            result="Chart added: highs and lows as two lines, rain as bars, and it redraws when the window is resized.")
     b.card("t_5c1e02", "Compare chart libraries: Chart.js vs uPlot", status="review", t=at(3, 9),
            assignee="researcher", body="Which one is smaller, and fast enough for a week of hourly data?",

@@ -39,7 +39,6 @@ SLUG_MAX = 50
 BOARD_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # Hermes's own rule for board folder names
 BOARD_DIR_RE = re.compile(r"^_?[a-z0-9][a-z0-9_-]{0,63}$")
 CARD_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*\.html$")
-WIN_RESERVED = {"con", "prn", "aux", "nul"} | {f"{p}{i}" for p in ("com", "lpt") for i in range(1, 10)}
 # Hermes's own Python: <Hermes home>/tools/python-<version>[+<build>]-<platform>/ (changes with updates).
 HERMES_PYTHON_RE = re.compile(r"^python-(\d+(?:\.\d+)*)(?:\+(\d+))?")
 CHILD_TIMEOUT = 120  # seconds for one batch of every card string
@@ -486,7 +485,8 @@ def slugify(title) -> str:
 
 
 def board_dir_name(slug: str) -> str:
-    return "_" + slug if slug in WIN_RESERVED else slug  # "con", "nul", ... cannot be folder names on Windows
+    # "con", "lpt0", ... cannot be folder names on Windows.
+    return "_" + slug if slug in C.WINDOWS_DEVICES else slug
 
 
 def card_names(ids: list, shown_ids: dict, titles: dict, bdir: str, taken: set, mask) -> dict:
@@ -528,16 +528,20 @@ def card_data(t: dict, *, tid: str, board: dict, device: str, titles: dict, name
     return {
         "kind": "card", "id": tid, "title": titles[tid], "board": board["name"], "boardSlug": board["slug"],
         "device": device, "status": one_line(t.get("status")) or "unknown", "assignee": one_line(t.get("assignee")),
-        "created": R._ts(epoch(t.get("created_at"))), "completed": R._ts(epoch(t.get("completed_at"))),
+        "created": R.local_time(epoch(t.get("created_at"))),
+        "completed": R.local_time(epoch(t.get("completed_at"))),
         "parents": rel(parents), "children": rel(children),
         "body": text(t.get("body")).strip("\n"), "result": text(t.get("result")).strip("\n"),
-        "comments": [{"author": one_line(c.get("author")) or "unknown", "ts": R._ts(epoch(c.get("created_at"))),
+        "comments": [{"author": one_line(c.get("author")) or "unknown",
+                      "ts": R.local_time(epoch(c.get("created_at"))),
                       "text": text(c.get("body")).strip("\n")} for c in comments],
         "runs": [{"id": text(r.get("id")), "profile": one_line(r.get("profile")),
                   "outcome": one_line(r.get("outcome")) or one_line(r.get("status")) or "running",
-                  "start": R._ts(epoch(r.get("started_at"))), "end": R._ts(epoch(r.get("ended_at"))),
+                  "start": R.local_time(epoch(r.get("started_at"))),
+                  "end": R.local_time(epoch(r.get("ended_at"))),
                   "summary": text(r.get("summary")).strip("\n")} for r in runs],
-        "events": [{"ts": R._ts(epoch(e.get("created_at"))), "kind": one_line(e.get("kind"))} for e in events],
+        "events": [{"ts": R.local_time(epoch(e.get("created_at"))), "kind": one_line(e.get("kind"))}
+                   for e in events],
         "generator": C.VERSION,
     }
 

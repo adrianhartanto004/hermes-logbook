@@ -220,7 +220,8 @@ company then stores the chats); or copying other devices' subfolders by hand wit
   then run setup again (rename `state.json` to `state.json.old` only if the user says they
   emptied or deleted that folder on purpose). `Setup changed nothing: could not read the folder
   ...` means this user may not read the device folder; show the user the message. Setup also
-  stops with `archive folder not found: ... (is the drive connected?)` or `Could not create the
+  stops with `Setup changed nothing: the archive folder ... was not found (is the drive connected?).
+  Connect the drive, or choose another folder with --archive-folder.` or `Could not create the
   archive folder ...` when it cannot make the logbook folder. If setup prints `This device's ID
   was lost with its damaged settings file ...`, ask the user whether another device runs the
   logbook for this name; only if none does, run setup again with `--take-over`.

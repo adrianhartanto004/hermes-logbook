@@ -124,7 +124,7 @@ def check_text(where: str, text: str, deny: list, rep: Report) -> None:
 
 def _secret_like(line: str) -> bool:
     """Only the specific key formats (not the looser 'password = ...' rule, which matches docs)."""
-    return any(p.search(line) for p in C._SECRET_PATTERNS) or bool(C._BEARER.search(line))
+    return any(p.search(line) for p in C.SECRET_PATTERNS) or bool(C.BEARER.search(line))
 
 
 def check_file(path: str, data: bytes, deny: list, rep: Report, label: str = "") -> None:
@@ -165,9 +165,9 @@ def check_history(deny: list, rep: Report, allow_emails=()) -> tuple:
     commits = [c for c in git("rev-list", "--all").split() if c]
     seen_blobs, n_files = set(), 0
     for c in commits:
-        meta = git("show", "-s", "--format=%an%x00%ae%x00%cn%x00%ce%x00%B", c).split("\0")
-        an, ae, cn, ce, body = (meta + [""] * 5)[:5]
-        for who, email in ((an, ae), (cn, ce)):
+        meta = git("show", "-s", "--format=%ae%x00%ce%x00%B", c).split("\0")
+        ae, ce, body = (meta + [""] * 3)[:3]
+        for email in (ae, ce):
             if not (email.endswith("@users.noreply.github.com") or email == "noreply@github.com"
                     or email.lower() in allowed):
                 rep.add(f"commit {c[:10]}", "author/committer email is not a GitHub no-reply or allowed address", email)

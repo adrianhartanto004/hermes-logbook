@@ -50,7 +50,6 @@ RENDER_VERSION = "12"  # bump to rebuild every page after a renderer change
 MARKER = C.MARKER
 # Next to the copies: which copy each chat's attachments use, so the links survive a lost state.json.
 MEDIA_INDEX = ".hermes-logbook-media.json"
-LEGACY_STATE = ".archive-state.json"  # left by the pre-release version; adopted and removed
 PAGE_RE = C.PAGE_RE
 MEDIA_RE = re.compile(r"^img-[0-9a-f]{20}\.(?:png|jpg|gif|webp|bmp)$")
 REF_KEY_RE = re.compile(r"^[0-9a-f]{24}$")
@@ -240,7 +239,7 @@ def state_proves(out: Path, settings: dict, stored) -> bool:
 def folder_claim(out: Path, settings: dict, stored) -> str:
     """How this device stands with its folder <archive>/<device>; archive.py and setup_device.py share it.
 
-    "ours"; "new" (no folder, an empty one, or one of the pre-release version: claim it); "repair"
+    "ours"; "new" (no folder or an empty one: claim it); "repair"
     (marker missing or damaged, but this device's state proves the folder is its own); "other"
     (another device's marker); "damaged" (damaged marker, not proven); "unmarked" (no marker, not
     proven, but the folder holds this name's logbook pages); "foreign" (no marker, other files);
@@ -255,7 +254,7 @@ def folder_claim(out: Path, settings: dict, stored) -> str:
     info = read_marker(out)
     if info:
         return "ours" if info["device_uid"] == settings["device_uid"] else "other"
-    if info is None and (not any(out.iterdir()) or (out / "contents" / LEGACY_STATE).is_file()):
+    if info is None and not any(out.iterdir()):
         return "new"
     if state_proves(out, settings, stored):
         return "repair"
@@ -297,10 +296,11 @@ def claim_device_folder(out: Path, settings: dict, stored, log, full: bool = Fal
         log(f"repaired {MARKER} in {out} (it was {why}); this device's state shows the folder is its own")
     elif verdict != "ours":
         raise ArchiveError(claim_message(verdict, out, settings))
-    elif read_marker(out).get("device") != settings["device_name"]:
+    else:
         named = read_marker(out).get("device")
-        write_marker(out, settings)
-        log(f"corrected {MARKER} in {out}: it named this device {named!r}, not {settings['device_name']!r}")
+        if named != settings["device_name"]:
+            write_marker(out, settings)
+            log(f"corrected {MARKER} in {out}: it named this device {named!r}, not {settings['device_name']!r}")
 
 
 def foreign_folder_message(out: Path) -> str:
@@ -413,26 +413,6 @@ def read_search(path: Path) -> dict:
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
-
-
-def legacy_media(ref: str, media_dir: Path):
-    """A copy made by the pre-release version (named <8 chars of folder>-<file name>), if present.
-
-    Hermes clears its attachment cache, so these copies may be the only ones left.
-    """
-    parts = re.split(r"[\\/]", ref.strip())
-    parent = re.sub(r"[^A-Za-z0-9]", "", parts[-2] if len(parts) > 1 else "")[:8]
-    base = re.sub(r"[^A-Za-z0-9._-]+", "-", parts[-1]) or "image.png"
-    p = media_dir / (f"{parent}-{base}" if parent else base)
-    try:
-        if (p.suffix.lower() in C.IMAGE_EXTENSIONS and p.is_file() and not C.is_link(p)
-                and p.stat().st_size <= C.MAX_IMAGE_BYTES):
-            with open(p, "rb") as f:
-                if C.looks_like_image(f.read(16)):
-                    return p
-    except OSError:
-        pass
-    return None
 
 
 def ref_key(ref: str, home: Path | None) -> str:
@@ -604,20 +584,18 @@ def recover_cards(data_dir: Path) -> tuple:
 
 
 def collect_media(session: dict, prev_media: dict, media_dir: Path, roots: list, ocr_cache: dict,
-                  settings: dict, legacy_ocr: dict | None = None, index_media: dict | None = None,
-                  adopted: set | None = None, home: Path | None = None, unread: list | None = None) -> tuple:
+                  settings: dict, index_media: dict | None = None, home: Path | None = None,
+                  unread: list | None = None) -> tuple:
     """Copy attached screenshots into media_dir and read their text.
 
     An attachment copied before keeps its copy (found in the chat's stored media map, or in the media
     index when state.json was lost). Otherwise it comes from Hermes's file, else the chat's inline
-    image data, else a copy left by the pre-release version (its name is added to adopted). A file
-    that passed the checks but cannot be read now (another program locks it) is left out and its key
-    added to unread. Returns ({attachment key: {"src", "text", "w", "h"}}, {attachment key: media
-    file name}); see logbook_render.attachments for the keys.
+    image data. A file that passed the checks but cannot be read now (another program locks it) is
+    left out and its key added to unread. Returns ({attachment key: {"src", "text", "w", "h"}},
+    {attachment key: media file name}); see logbook_render.attachments for the keys.
     """
     if not settings["include_screenshots"]:
         return {}, {}
-    legacy_ocr = legacy_ocr or {}
     index_media = index_media or {}
     mapping = {}
     for a in R.image_refs(session):
@@ -630,14 +608,6 @@ def collect_media(session: dict, prev_media: dict, media_dir: Path, roots: list,
             continue
         src = C.safe_media_source(path, roots) if path else None
         inline = C.image_from_data_url(a["data"]) if src is None and a["data"] else None
-        if src is None and inline is None and path:
-            src = legacy_media(path, media_dir)
-            if src is not None:
-                name = C.media_name(src)
-                if adopted is not None:
-                    adopted.add(src.name)
-                if src.name in legacy_ocr and name not in ocr_cache:
-                    ocr_cache[name] = C.mask_secrets(str(legacy_ocr[src.name] or ""))
         if src is None and inline is None:
             continue
         try:
@@ -684,10 +654,10 @@ def build_one(s: dict, ctx: dict) -> dict:
             if not R.looks_like_session(session):
                 raise ValueError("unexpected export format")
             unread = []
-            # Limit: a reused path keeps its first copy.
+            # Known limit: if two attachments share a path, both use the first copy.
             media, mapping = collect_media(session, prev_media, contents / "media", ctx["media_roots"],
-                                           ctx["ocr_cache"], settings, ctx["legacy_ocr"],
-                                           ctx["index"].get(s["key"]), ctx["adopted"], ctx["root"], unread)
+                                           ctx["ocr_cache"], settings, ctx["index"].get(s["key"]), ctx["root"],
+                                           unread)
             data = R.build_page_data(session, device=settings["device_name"], profile=s["profile"], media=media,
                                      include_system_prompt=settings["include_system_prompt"])
             ctx["search"][s["key"]] = R.search_entry(data, name)
@@ -903,8 +873,7 @@ def _run_locked(args, root: Path, app: Path, settings: dict, log) -> int:
     settings = dict(settings, device_name=out.name)
     device = settings["device_name"]
     paths = {"state": app / "state.json", "ocr": app / "ocr-cache.json"}
-    # What was archived before. Without a readable state.json this run deletes no chat or card page and no
-    # copy, except pre-release copies whose pictures got new copies.
+    # What was archived before. Without a readable state.json this run deletes no chat or card page and no copy.
     stored = C.read_json(paths["state"], None)
     state_ok = isinstance(stored, dict) and isinstance(stored.get("chats"), dict)
     stored = stored if isinstance(stored, dict) else {}
@@ -1000,7 +969,6 @@ def _run_locked(args, root: Path, app: Path, settings: dict, log) -> int:
         ocr_cache = {}
         log(f"  ocr-cache.json was damaged ({e}); screenshot text is read again for chats that are rebuilt")
     ocr_cache = {k: v for k, v in ocr_cache.items() if isinstance(v, str)}
-    legacy_ocr = C.read_json(media_dir / ".ocr-cache.json", {})
 
     taken = {v["file"] for k, v in state.items() if k not in live}
     names = page_names(sessions, taken)
@@ -1009,7 +977,7 @@ def _run_locked(args, root: Path, app: Path, settings: dict, log) -> int:
                                         and (contents / names[s["key"]]).is_file())]
     ctx = {"contents": contents, "settings": settings, "names": names, "root": root, "stored": stored_chats,
            "media_roots": C.media_roots(root), "ocr_cache": ocr_cache, "search": search, "log": log,
-           "legacy_ocr": legacy_ocr if isinstance(legacy_ocr, dict) else {}, "index": media_index, "adopted": set()}
+           "index": media_index}
 
     updated, failed, renamed = 0, len(unread), 0
     if todo:
@@ -1061,8 +1029,7 @@ def _run_locked(args, root: Path, app: Path, settings: dict, log) -> int:
             else:
                 state.pop(k)
     check_still_ours(archive_root, out, settings)
-    removed = cleanup(contents, media_dir, state, made, ctx["adopted"],
-                      legacy_too=bool(profiles) and not failed and not unknown, pages=state_ok)
+    removed = cleanup(contents, media_dir, state, made, pages=state_ok)
     # Only chats whose page is there are listed; one whose export failed while its page is gone stays in the state.
     shown = {k for k, v in state.items() if (contents / v["file"]).is_file()}
     search = {k: v for k, v in search.items() if k in shown}
@@ -1117,36 +1084,29 @@ def _run_locked(args, root: Path, app: Path, settings: dict, log) -> int:
     return 0 if not failed else 3
 
 
-def cleanup(contents: Path, media_dir: Path, state: dict, made: set, adopted: set, legacy_too: bool,
-            pages: bool = True) -> int:
+def cleanup(contents: Path, media_dir: Path, state: dict, made: set, pages: bool = True) -> int:
     """Delete pages no chat uses any more, and screenshot copies this tool made that no kept chat uses.
 
     made: copies known to be this tool's. Any other file in the media folder (the user's own
-    pictures, sync conflict copies) is never deleted. adopted: pre-release copies a chat took over in
-    this run; they go only while the pre-release state file is there, after a run in which every chat
-    was rebuilt without errors, so a chat that failed to export never loses its screenshots.
+    pictures, sync conflict copies) is never deleted.
     """
-    legacy_too = legacy_too and (contents / LEGACY_STATE).is_file()
     removed = 0
     keep = {v.get("file") for v in state.values()}
     for p in contents.glob("*.html") if pages else ():
         if p.name not in keep and PAGE_RE.match(p.name):
             p.unlink(missing_ok=True)
             removed += 1
-    unused = (made | (adopted if legacy_too else set())) - media_names(state.values())
-    for name in sorted(unused):
+    for name in sorted(made - media_names(state.values())):
         p = media_dir / name
-        if (MEDIA_RE.match(name) or name in adopted) and (p.is_file() or C.is_link(p)):
+        if MEDIA_RE.match(name) and (p.is_file() or C.is_link(p)):
             p.unlink(missing_ok=True)
             removed += 1
-    if legacy_too:
-        (media_dir / ".ocr-cache.json").unlink(missing_ok=True)
-        (contents / LEGACY_STATE).unlink()
     return removed
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Make read-only HTML copies of this device's Hermes chats.")
+    ap = argparse.ArgumentParser(
+        description="Make read-only HTML copies of this device's Hermes chats and Kanban cards.")
     ap.add_argument("--full", action="store_true", help="rebuild every page")
     ap.add_argument("--quiet", action="store_true", help="only write to the log file")
     ap.add_argument("--hermes-home", help="Hermes home folder (default: auto-detect)")

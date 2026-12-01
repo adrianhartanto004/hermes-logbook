@@ -285,7 +285,7 @@ class PageSafety(unittest.TestCase):
         data = R.basic_view_data(foreign, row, device="TestBox", profile="default")
         self.assertEqual(data["basic"], "Chat export\n\nUser:\nmy key is [REDACTED]\n\n  a\n    b\n\n"
                                         "Assistant: <b>done</b>")
-        self.assertEqual((data["title"], data["turns"], data["started"]), ("Basic chat", [], R._ts(T0)))
+        self.assertEqual((data["title"], data["turns"], data["started"]), ("Basic chat", [], R.local_time(T0)))
         html = R.render_page(data)
         shown = re.search(r'<script id="data" type="application/json">(.*?)</script>', html, re.S).group(1)
         for gone in ("alert(", "onclick", "onerror", FAKE_OPENAI_KEY):
@@ -467,7 +467,8 @@ class TimeZones(unittest.TestCase):
     def test_each_time_carries_the_offset_of_its_own_date(self):
         # CET-1CEST is UTC+1 in winter and UTC+2 in summer; systems differ on the switch days, not on July.
         winter, summer = T0, T0 + 181 * 86400  # 2026-01-01 and 2026-07-01, 12:00 UTC
-        out = in_time_zone("CET-1CEST", f"import logbook_render as R; print(R._ts({winter}) + '|' + R._ts({summer}))")
+        out = in_time_zone("CET-1CEST",
+                           f"import logbook_render as R; print(R.local_time({winter}) + '|' + R.local_time({summer}))")
         self.assertEqual(out, "2026-01-01 13:00:00 UTC+0100|2026-07-01 14:00:00 UTC+0200")
 
     def test_pages_carry_no_separate_time_zone(self):

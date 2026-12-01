@@ -396,27 +396,6 @@ class DesktopAttachments(ArchiveCase):
         self.assertEqual([i["src"] for i in user["images"]], ["", "", ""], "shown as 'not available'")
         self.assertEqual(user["text"], "attached file: upload_ab12c_3d.png\n\nWhat does this say?")
 
-    def test_copy_from_the_old_personal_archive(self):
-        ref = self.images / "upload_ab12c_3d.png"  # cleared by Hermes, only the old copy is left
-        contents = self.device_dir() / "contents"
-        (contents / "media").mkdir(parents=True)
-        (contents / archive.LEGACY_STATE).write_text("{}")
-        (contents / "media" / "images-upload_ab12c_3d.png").write_bytes(PNG_1X1)
-        (contents / "media" / ".ocr-cache.json").write_text(json.dumps({"images-upload_ab12c_3d.png": "OLD TEXT"}))
-        self.h.add(desktop_attachment_chat([f"@image:{ref}"]))
-        self.h.settings(ocr=True)
-        self.assertEqual(self.run_with_ocr(), 0)
-        [name] = self.media()
-        self.assertRegex(name, archive.MEDIA_RE)
-        self.assertEqual(self.user()["images"][0], {"src": f"media/{name}", "text": "OLD TEXT", "w": 1, "h": 1})
-
-    def test_legacy_name_of_a_windows_path(self):
-        media_dir = self.device_dir() / "media"
-        media_dir.mkdir(parents=True)
-        (media_dir / "images-upload_ab12c_3d.png").write_bytes(PNG_1X1)
-        found = archive.legacy_media(r"C:\Users\you\AppData\Local\hermes\images\upload_ab12c_3d.png", media_dir)
-        self.assertEqual(found, media_dir / "images-upload_ab12c_3d.png")
-
     def test_chats_archived_before_are_rebuilt_once(self):
         shot = self.shot("upload_ab12c_3d.png")
         self.h.add(desktop_attachment_chat([f"@image:{shot}"]))
@@ -1207,18 +1186,6 @@ class OwnFolderLinks(LogbookCase):
         self.assertEqual(self.h.run(), 1)
         self.assertIn(f" stopped: {cards} is a symbolic link or junction.", self.log_lines()[-1])
         self.assertEqual({p.name: p.read_bytes() for p in pictures.iterdir()}, mine)
-
-    def test_pre_release_copy_that_is_a_link_is_not_used(self):
-        media_dir = self.device_dir() / "media"
-        media_dir.mkdir(parents=True)
-        outside = self.h.archive.parent / "photo.png"
-        outside.write_bytes(PNG_1X1)
-        try:
-            os.symlink(outside, media_dir / "images-upload_ab12c_3d.png")
-        except (OSError, NotImplementedError) as e:
-            self.skipTest(f"a link to a file needs a symbolic link, which this system does not let the test make "
-                          f"({type(e).__name__}); a junction can only point to a folder")
-        self.assertIsNone(archive.legacy_media(str(self.h.root / "images" / "upload_ab12c_3d.png"), media_dir))
 
 
 class MarkerContent(LogbookCase):

@@ -98,7 +98,7 @@ class CardPages(BoardCase):
         d = self.card("default/t_0001-plan-the-garden.html")
         self.assertEqual((d["kind"], d["title"], d["board"], d["status"], d["assignee"]),
                          ("card", "Plan the garden", "Default", "done", "gardener"))
-        self.assertEqual(d["created"], R._ts(T0))
+        self.assertEqual(d["created"], R.local_time(T0))
         self.assertTrue(d["completed"])
         self.assertEqual(d["children"], [{"id": "t_0002", "t": "Water the plants",
                                           "f": "t_0002-water-the-plants.html"}])
@@ -482,7 +482,8 @@ class BoardsView(BoardCase):
         self.assertTrue(names["t_abc"].endswith("-untitled.html"))
         nfc, nfd = unicodedata.normalize("NFC", "Crème brûlée"), unicodedata.normalize("NFD", "Crème brûlée")
         self.assertEqual(K.slugify(nfc), K.slugify(nfd))
-        self.assertEqual((K.board_dir_name("con"), K.board_dir_name("ops")), ("_con", "ops"))
+        self.assertEqual([K.board_dir_name(b) for b in ("con", "lpt0", "com9", "ops")],
+                         ["_con", "_lpt0", "_com9", "ops"])
         b = self.h.board("con", name="Console")
         b.card("t_0001", "Café crème ☕")
         self.h.settings()
