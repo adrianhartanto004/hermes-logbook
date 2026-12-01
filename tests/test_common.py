@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import signal
 import sqlite3
@@ -17,8 +18,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from helpers import (FAKE_GITHUB_TOKEN, FAKE_OPENAI_KEY, PNG_1X1, close_wal_database, data_url, folder_link, make_png,
-                     no_hermes_on_path)
+from helpers import (FAKE_GITHUB_TOKEN, FAKE_OPENAI_KEY, PNG_1X1, close_wal_database, data_url, folder_link,
+                     json_reads_deep, make_png, nested_list, no_hermes_on_path)
 
 import logbook_common as C
 
@@ -305,6 +306,46 @@ class AtomicWrites(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 C.atomic_write_text(Path(td) / "unplugged" / "INDEX.html", "x")
             self.assertEqual(list(Path(td).iterdir()), [])
+
+
+class JsonDepth(unittest.TestCase):
+    def test_depth_of_plain_and_nested_values(self):
+        self.assertEqual(C.json_depth("text"), 0)
+        self.assertEqual(C.json_depth([]), 1)
+        self.assertEqual(C.json_depth({"a": [1, {"b": []}], "c": "x"}), 4)
+        self.assertEqual(C.json_depth(nested_list(C.JSON_DEPTH_LIMIT)), C.JSON_DEPTH_LIMIT)
+
+    def test_stops_one_past_the_limit(self):
+        self.assertEqual(C.json_depth(nested_list(C.JSON_DEPTH_LIMIT + 1)), C.JSON_DEPTH_LIMIT + 1)
+        start = time.monotonic()
+        self.assertEqual(C.json_depth(nested_list(100000)), C.JSON_DEPTH_LIMIT + 1)
+        self.assertEqual(C.json_depth(nested_list(5), limit=3), 4)
+        self.assertLess(time.monotonic() - start, 5)
+
+    def test_wide_shallow_data(self):
+        wide = {f"k{i}": [i, {"v": str(i)}] for i in range(100000)}
+        self.assertEqual(C.json_depth(wide), 3)
+        self.assertEqual(C.loads_json(json.dumps(wide)), wide)
+
+    def test_loads_json_rejects_data_nested_past_the_limit(self):
+        at_limit = "[" * C.JSON_DEPTH_LIMIT + "]" * C.JSON_DEPTH_LIMIT
+        self.assertEqual(C.loads_json(at_limit), nested_list(C.JSON_DEPTH_LIMIT))
+        with self.assertRaisesRegex(ValueError, "nested too deeply"):
+            C.loads_json("[" + at_limit + "]")
+        deep = "[" * 100000 + "]" * 100000
+        with json_reads_deep(deep, 100000), self.assertRaisesRegex(ValueError, "nested too deeply"):
+            C.loads_json(deep)  # read, as on a large stack
+        with mock.patch.object(json, "loads", side_effect=RecursionError), \
+                self.assertRaisesRegex(ValueError, "nested too deeply"):
+            C.loads_json(deep)  # too deep for the stack
+
+    def test_too_deep_files_read_as_damaged(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "state.json"
+            p.write_text('{"a": ' + "[" * 200 + "]" * 200 + "}", encoding="utf-8")
+            self.assertEqual(C.read_json(p, "default"), "default")
+            with self.assertRaisesRegex(ValueError, "not valid JSON"):
+                C.read_json_dict(p)
 
 
 class Links(unittest.TestCase):

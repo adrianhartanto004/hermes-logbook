@@ -356,9 +356,44 @@ def is_link(path) -> bool:
     return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) in _LINK_REPARSE_TAGS
 
 
+# Deeper JSON is treated as unreadable. How deep json.loads gets depends on the machine's stack size,
+# and json.dumps(indent=...) output grows with the square of the depth.
+JSON_DEPTH_LIMIT = 100
+
+
+def json_depth(obj, limit: int = JSON_DEPTH_LIMIT) -> int:
+    """How many lists and objects deep obj nests (0 for a plain value), or limit + 1 as soon as it is deeper.
+
+    Walks with its own stack, so data that json.loads read on a large stack cannot overflow it.
+    """
+    deepest, stack = 0, [(obj, 1)]
+    while stack:
+        o, d = stack.pop()
+        if isinstance(o, dict):
+            o = o.values()
+        elif not isinstance(o, list):
+            continue
+        if d > limit:
+            return d
+        deepest = max(deepest, d)
+        stack.extend((x, d + 1) for x in o if isinstance(x, (list, dict)))
+    return deepest
+
+
+def loads_json(text):
+    """json.loads, but data nested deeper than JSON_DEPTH_LIMIT raises ValueError as text that is not JSON does."""
+    try:
+        data = json.loads(text)
+    except RecursionError:
+        raise ValueError("JSON nested too deeply") from None
+    if json_depth(data) > JSON_DEPTH_LIMIT:
+        raise ValueError("JSON nested too deeply")
+    return data
+
+
 def read_json(path: Path, default):
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return loads_json(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
 
@@ -376,7 +411,7 @@ def read_json_dict(path: Path):
     except OSError as e:
         raise ValueError(f"could not be read: {e.strerror or type(e).__name__}") from None
     try:
-        data = json.loads(raw.decode("utf-8-sig"))  # a BOM, as some editors save, is fine
+        data = loads_json(raw.decode("utf-8-sig"))  # a BOM, as some editors save, is fine
     except ValueError:
         raise ValueError("not valid JSON") from None
     if not isinstance(data, dict):

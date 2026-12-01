@@ -11,14 +11,16 @@ import sqlite3
 import stat
 import subprocess
 import sys
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
 from helpers import (FAKE_OPENAI_KEY, PNG_1X1, SCRIPTS, T0, FakeHermes, bread_chat, close_wal_database, data_files,
-                     data_url, desktop_attachment_chat, folder_link, make_png, multimodal_chat, no_hermes_on_path,
-                     run_index_script, screenshot_chat, stored_attachment_chat, tricky_chat)
+                     data_url, desktop_attachment_chat, folder_link, json_reads_deep, make_png, multimodal_chat,
+                     nested_list, no_hermes_on_path, run_index_script, screenshot_chat, stored_attachment_chat,
+                     tricky_chat)
 
 import archive
 import logbook_common as C
@@ -1555,6 +1557,40 @@ class PagesAndNames(LogbookCase):
         self.h.settings()
         self.assertEqual(self.h.run(), 0)
         self.assertFalse(self.catalog()["chats"][0]["fb"], "not the basic view")
+
+    def test_deep_tool_output_read_on_a_large_stack_is_shown_as_text(self):
+        deep = "[" * 100000 + "]" * 100000
+        at_limit = "[" * C.JSON_DEPTH_LIMIT + "]" * C.JSON_DEPTH_LIMIT
+        chat = bread_chat()
+        chat["messages"][1]["tool_calls"][0]["function"]["arguments"] = at_limit
+        chat["messages"][2]["content"] = deep
+        self.h.add(chat)
+        self.h.settings()
+        start = time.monotonic()
+        with json_reads_deep(deep, 100000):
+            self.assertEqual(self.h.run(), 0)
+        self.assertLess(time.monotonic() - start, 30)
+        self.assertFalse(self.catalog()["chats"][0]["fb"], "not the basic view")
+        html = (self.device_dir() / "contents" / self.pages()[0]).read_text("utf-8")
+        [work] = R.page_data_from_html(html)["turns"][0]["segs"]
+        self.assertEqual([i["text"] for i in work["items"]],
+                         [json.dumps(nested_list(C.JSON_DEPTH_LIMIT), indent=2), deep])
+
+    def test_session_nested_past_the_depth_limit_uses_the_basic_view(self):
+        chat = bread_chat()
+        self.h.add(chat)
+        self.h.settings()
+        real = json.loads
+
+        def loads(s, *a, **k):  # the exported session as json.loads reads it on a large stack
+            data = real(s, *a, **k)
+            if isinstance(data, dict) and data.get("id") == chat["id"] and isinstance(data.get("messages"), list):
+                data["messages"][2]["extra"] = nested_list(100000)
+            return data
+        with mock.patch.object(C.json, "loads", loads):
+            self.assertEqual(self.h.run(), 0)
+        self.assertTrue(self.catalog()["chats"][0]["fb"])
+        self.assertTrue(any(" using basic view (ValueError)" in line for line in self.log_lines()))
 
     def test_page_dates_do_not_follow_the_time_zone(self):
         code = "import archive; print(archive.day(%r))" % T0  # 2026-01-01 12:00 UTC

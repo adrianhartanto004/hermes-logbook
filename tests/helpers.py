@@ -84,6 +84,20 @@ def data_url(data: bytes, mime="image/png") -> str:
     return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
 
 
+def nested_list(depth: int) -> list:
+    """A list nested depth levels deep ([] is 1)."""
+    obj = []
+    for _ in range(depth - 1):
+        obj = [obj]
+    return obj
+
+
+def json_reads_deep(text: str, depth: int):
+    """Patch json.loads to return nested_list(depth) for text, as it does on a machine with a large stack."""
+    real = json.loads
+    return mock.patch.object(json, "loads", lambda s, *a, **k: nested_list(depth) if s == text else real(s, *a, **k))
+
+
 def multimodal_chat(parts, sid="test-chat-parts", reply="It shows a grey square."):
     """A chat whose user message is stored as a list of parts, as Hermes keeps prompts with pictures."""
     return {

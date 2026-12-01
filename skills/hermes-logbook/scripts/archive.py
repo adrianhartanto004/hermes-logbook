@@ -210,7 +210,7 @@ def read_marker(out: Path):
     if not os.path.lexists(str(p)):
         return None
     try:
-        info = json.loads(p.read_text(encoding="utf-8"))
+        info = C.loads_json(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return info if isinstance(info, dict) and isinstance(info.get("device_uid"), str) and info["device_uid"] else {}
@@ -650,7 +650,7 @@ def build_one(s: dict, ctx: dict) -> dict:
         if not ok:
             raise ArchiveError(why)
         try:
-            session = json.loads(tmp.read_text(encoding="utf-8").split("\n", 1)[0])
+            session = C.loads_json(tmp.read_text(encoding="utf-8").split("\n", 1)[0])
             if not R.looks_like_session(session):
                 raise ValueError("unexpected export format")
             unread = []

@@ -155,6 +155,14 @@ class ChildEnvironment(unittest.TestCase):
         self.assertEqual((seen["SYSTEMDRIVE"], seen["SYSTEMROOT"]), ("C:", "C:\\Windows"))
         self.assertNotIn("OPENAI_API_KEY", seen)
 
+    def test_output_too_deep_to_read_is_unexpected_output(self):
+        def run(cmd, timeout, input, env):
+            return subprocess.CompletedProcess(cmd, 0, "[" * 100000 + "]" * 100000, "")
+        child = K.ChildRedactor(Path("python"), Path("hermes-home"))
+        with mock.patch.object(C, "run_hidden", run), mock.patch.object(json, "loads", side_effect=RecursionError):
+            self.assertFalse(child.prefetch(["text"]))
+        self.assertIn("unexpected output", child.error)
+
 
 class Discovery(unittest.TestCase):
     def setUp(self):

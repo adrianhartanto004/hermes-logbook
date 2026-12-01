@@ -13,9 +13,10 @@ import time
 import unittest
 from html.parser import HTMLParser
 
-from helpers import (FAKE_OPENAI_KEY, SCRIPTS, T0, bread_chat, data_url, desktop_attachment_chat, make_png, msg,
-                     multimodal_chat, screenshot_chat, tool_call, tricky_chat)
+from helpers import (FAKE_OPENAI_KEY, SCRIPTS, T0, bread_chat, data_url, desktop_attachment_chat, json_reads_deep,
+                     make_png, msg, multimodal_chat, nested_list, screenshot_chat, tool_call, tricky_chat)
 
+import logbook_common as C
 import logbook_render as R
 
 
@@ -452,6 +453,46 @@ class DeeplyNestedJson(unittest.TestCase):
         data, _ = page(chat)
         [work] = data["turns"][0]["segs"]
         self.assertEqual([i["text"] for i in work["items"]], [deep, deep])
+
+    def test_deep_json_read_on_a_large_stack_stays_text(self):
+        deep = "[" * 100000 + "]" * 100000
+        chat = bread_chat()
+        chat["messages"][1]["tool_calls"][0]["function"]["arguments"] = deep
+        chat["messages"][2]["content"] = deep
+        start = time.monotonic()
+        with json_reads_deep(deep, 100000):
+            data, _ = page(chat)
+        self.assertLess(time.monotonic() - start, 5)
+        [work] = data["turns"][0]["segs"]
+        self.assertEqual([i["text"] for i in work["items"]], [deep, deep])
+
+    def test_pretty_printed_up_to_the_depth_limit(self):
+        limit = C.JSON_DEPTH_LIMIT
+        for depth, pretty in ((limit, True), (limit + 1, False), (2000, False)):
+            raw = "[" * depth + "]" * depth
+            with self.subTest(depth=depth), json_reads_deep(raw, depth):
+                want = json.dumps(nested_list(depth), indent=2) if pretty else raw
+                self.assertEqual(R._pretty_args(raw), want)
+                self.assertEqual(R._pretty_result(raw), want)
+
+    def test_wide_shallow_json_is_pretty_printed(self):
+        wide = {f"k{i}": {"v": [i, str(i)]} for i in range(20000)}
+        raw = json.dumps(wide)
+        want = json.dumps(wide, indent=2, ensure_ascii=False)
+        self.assertEqual(R._pretty_args(raw), want)
+        self.assertEqual(R._pretty_result(raw), want)
+        self.assertEqual(R._pretty_result(json.dumps({"output": "done", "exit_code": 0})), "[exit_code=0]\ndone")
+
+    def test_data_nested_past_the_limit_is_not_read(self):
+        deep = "[" * (C.JSON_DEPTH_LIMIT + 1) + "]" * (C.JSON_DEPTH_LIMIT + 1)
+        self.assertIsNone(R.page_data_from_html(f'<script id="data" type="application/json">{deep}</script>'))
+        lines = R.data_js("search", "TestBox", {}).split("\n")
+        lines[2] = deep
+        with self.assertRaises(ValueError):
+            R.parse_data_js("\n".join(lines))
+        chat = bread_chat()
+        chat["messages"][4]["display_metadata"] = '{"model_only": true, "x": ' + deep + "}"
+        self.assertEqual(len(page(chat)[0]["turns"]), 2, "metadata too deep to read is ignored, as unreadable metadata")
 
 
 def in_time_zone(tz: str, code: str) -> str:

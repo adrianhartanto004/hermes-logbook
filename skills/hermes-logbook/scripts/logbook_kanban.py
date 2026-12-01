@@ -110,7 +110,7 @@ def _board_meta(folder: Path):
     if not p.is_file():
         return None
     try:
-        raw = json.loads(p.read_text(encoding="utf-8-sig"))
+        raw = C.loads_json(p.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return {}
     return raw if isinstance(raw, dict) else {}
@@ -317,7 +317,7 @@ class ChildRedactor:
             self.error = said[-1] if said else f"exit code {r.returncode}"
             return False
         try:
-            got = json.loads(r.stdout)
+            got = C.loads_json(r.stdout)
         except ValueError:
             got = None
         if (not isinstance(got, dict) or not all(isinstance(v, str) for v in got.values())
@@ -589,8 +589,8 @@ def batch_texts(read: list, extra=()) -> set:
 def worker_session(metadata):
     """The chat ID Hermes stamps into a run's metadata JSON (worker_session_id), or None."""
     try:
-        meta = json.loads(text(metadata)) if metadata else None
-    except (ValueError, RecursionError):
+        meta = C.loads_json(text(metadata)) if metadata else None
+    except ValueError:
         return None
     sid = meta.get("worker_session_id") if isinstance(meta, dict) else None
     return sid if isinstance(sid, str) and sid.strip() else None

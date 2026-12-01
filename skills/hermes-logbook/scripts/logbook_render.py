@@ -21,7 +21,7 @@ import re
 from collections import Counter
 from html.parser import HTMLParser
 
-from logbook_common import VERSION, mask_tree
+from logbook_common import VERSION, loads_json, mask_tree
 
 IMG_LINE_RE = re.compile(r"^\[Image attached(?: at)?: (.+)\][ \t]*$", re.M)
 # Leading block as sent (gateway/platforms/event.py): a value runs to the end of its line.
@@ -91,14 +91,14 @@ def _json_for_html(obj) -> str:
 
 def _pretty_args(raw) -> str:
     try:
-        return json.dumps(json.loads(raw), indent=2, ensure_ascii=False)
+        return json.dumps(loads_json(raw), indent=2, ensure_ascii=False)
     except (TypeError, ValueError, RecursionError):  # too deeply nested JSON stays plain text
         return str(raw or "")
 
 
 def _pretty_result(raw: str) -> str:
     try:
-        obj = json.loads(raw)
+        obj = loads_json(raw)
         simple = {"output", "exit_code", "error", "cwd", "approval", "status"}
         if isinstance(obj, dict) and "output" in obj and set(obj) <= simple:
             head = " · ".join(f"{k}={obj[k]}" for k in ("exit_code", "error") if obj.get(k) not in (None, ""))
@@ -112,7 +112,7 @@ def _meta(m: dict) -> dict:
     md = m.get("display_metadata")
     if isinstance(md, str):
         try:
-            md = json.loads(md)
+            md = loads_json(md)
         except ValueError:
             return {}
     return md if isinstance(md, dict) else {}
@@ -130,8 +130,8 @@ def _parts(content):
     """
     if isinstance(content, str) and content.startswith(_JSON_MARKER):
         try:
-            loaded = json.loads(content[len(_JSON_MARKER):])
-        except (ValueError, RecursionError):
+            loaded = loads_json(content[len(_JSON_MARKER):])
+        except ValueError:
             loaded = None
         if isinstance(loaded, list):
             return loaded
@@ -212,7 +212,7 @@ def assistant_text(m: dict) -> str:
     items = m.get("codex_message_items")
     if isinstance(items, str):
         try:
-            items = json.loads(items)
+            items = loads_json(items)
         except ValueError:
             items = None
     out = []
@@ -587,7 +587,7 @@ def parse_data_js(text: str):
     lines = text.lstrip("\ufeff").split("\n")
     if len(lines) < 3 or lines[0].rstrip("\r") != _DATA_HEADER:
         raise ValueError("not a hermes-logbook data file")
-    return json.loads(lines[2])
+    return loads_json(lines[2])
 
 
 def page_data_from_html(text: str):
@@ -596,8 +596,8 @@ def page_data_from_html(text: str):
     if not m:
         return None
     try:
-        return json.loads(m.group(1))
-    except (ValueError, RecursionError):
+        return loads_json(m.group(1))
+    except ValueError:
         return None
 
 
